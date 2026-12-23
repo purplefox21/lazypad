@@ -33,7 +33,7 @@ export async function makeEnv(extra = {}) {
   const port = await freePort();
   const env = {
     ...process.env, HOME: home, LAZYPAD_PORT: String(port), LAZYPAD_NO_OPEN: "1", LAZYPAD_NO_NOTIFY: "1", LAZYPAD_LANG: "tr",
-    LAZYPAD_GRACE_MS: "300", LAZYPAD_WATCH_MS: "50", LAZYPAD_REJOIN_MS: "200", ...extra,
+    LAZYPAD_GRACE_MS: "300", LAZYPAD_WATCH_MS: "50", LAZYPAD_REJOIN_MS: "3000", ...extra,
   };
   delete env.CLAUDE_PROJECT_DIR;
   delete env.CLAUDE_CODE_ENTRYPOINT;

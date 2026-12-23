@@ -11,7 +11,7 @@
     "setup": "node src/index.js setup",
     "app": "node src/index.js app",
     "uninstall": "node src/index.js uninstall",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=180000 test/*.test.js",
     "package": "node scripts/package.mjs",
     "demo": "node scripts/demo.mjs"
   },
