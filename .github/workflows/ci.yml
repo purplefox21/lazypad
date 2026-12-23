@@ -32,10 +32,11 @@ jobs:
       - run: npm audit --omit=dev
       - run: npm test
 
-  # One Mac job for everything that needs macOS: GitHub often has few Mac runners free.
+  # One Mac job for everything that needs macOS. On Intel: GitHub's Apple silicon Macs are often all taken,
+  # and a job that finds none free in 15 minutes is cancelled. Apple silicon is tested before each release.
   mac:
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
