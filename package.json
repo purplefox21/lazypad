@@ -1,0 +1,33 @@
+{
+  "name": "lazypad",
+  "version": "0.5.0",
+  "description": "A visual, talking board for Claude Code, Codex and Antigravity: answers become diagrams you can click into.",
+  "type": "module",
+  "bin": {
+    "lazypad": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "setup": "node src/index.js setup",
+    "app": "node src/index.js app",
+    "uninstall": "node src/index.js uninstall",
+    "test": "node --test test/*.test.js",
+    "package": "node scripts/package.mjs",
+    "demo": "node scripts/demo.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/purplefox21/lazypad.git"
+  },
+  "homepage": "https://lazypad.purpfox.studio",
+  "private": true
+}

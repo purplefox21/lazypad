@@ -1,0 +1,1866 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazypad</title>
+<style>
+  :root {
+    --bg: #0b0c12;
+    --glass: rgba(255,255,255,.055);
+    --glass-hi: rgba(255,255,255,.09);
+    --stroke: rgba(255,255,255,.08);
+    --text: rgba(255,255,255,.88);
+    --dim: rgba(255,255,255,.45);
+    --ok: #5eead4; --warn: #fbbf24; --q: #7aa7ff; --qb: #3f73f0; --fail: #fb7185;
+    --blob1: #3f7bff; --blob2: #2dd4bf; --blob3: #7dd3fc;
+    --shadow: 0 8px 32px rgba(0,0,0,.25);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f5fa; --glass: rgba(255,255,255,.55); --glass-hi: rgba(255,255,255,.8);
+      --stroke: rgba(20,20,40,.07); --text: rgba(15,16,30,.88); --dim: rgba(15,16,30,.45);
+      --ok: #0d9488; --warn: #d97706; --q: #2f5be7; --qb: #2f5be7; --fail: #e11d48;
+      --shadow: 0 8px 32px rgba(40,40,90,.08);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden;
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Mac uygulamasında zemin gerçek cam: sayfa saydam olur */
+  .native body { background: transparent; }
+  .native .blobs { display: none; }
+  .native .glass { box-shadow: none; }
+
+  .blobs { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .blobs i {
+    position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%;
+    filter: blur(90px); opacity: .22; animation: drift 28s ease-in-out infinite alternate;
+  }
+  .blobs i:nth-child(1) { background: var(--blob1); top: -18vmax; left: -12vmax; }
+  .blobs i:nth-child(2) { background: var(--blob2); bottom: -22vmax; right: -14vmax; animation-delay: -9s; }
+  .blobs i:nth-child(3) { background: var(--blob3); top: 30%; left: 55%; width: 30vmax; height: 30vmax; opacity: .12; animation-delay: -17s; }
+  @keyframes drift { to { transform: translate(6vmax, 4vmax) scale(1.08); } }
+
+  .glass {
+    background: var(--glass); border: 1px solid var(--stroke); box-shadow: var(--shadow);
+    backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+  }
+
+  /* ---------- üst çubuk: küre · sekmeler · düğmeler ---------- */
+  .top {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; align-items: center; gap: 6px; padding: 6px;
+    border-radius: 999px; width: min(640px, calc(100% - 24px));
+  }
+  .native .top { top: 4px; }
+  .orb {
+    width: 14px; height: 14px; border-radius: 50%; flex: none; margin: 0 6px;
+    background: radial-gradient(circle at 35% 35%, #fff, var(--blob1) 60%);
+  }
+  .orb.off { filter: grayscale(1); opacity: .35; }
+  .orb.speaking { animation: talk 1s ease-in-out infinite; }
+  @keyframes talk {
+    0%,100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(63,123,255,.45); }
+    50% { transform: scale(1.25); box-shadow: 0 0 0 10px rgba(63,123,255,0); }
+  }
+  .tabs { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+    border: 0; border-radius: 999px; background: transparent; color: var(--dim);
+    font: inherit; font-size: 13.5px; cursor: pointer; transition: background .2s, color .2s;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { background: var(--glass-hi); color: var(--text); }
+  .tab .st { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); opacity: .5; }
+  .tab.working .st { background: var(--q); opacity: 1; animation: blink 1.2s infinite; }
+  .tab.waiting .st { background: var(--warn); opacity: 1; box-shadow: 0 0 8px var(--warn); }
+  .tab .ag { font-size: 10.5px; opacity: .65; }
+  .tab .badge {
+    min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; font-size: 11px; line-height: 17px;
+    text-align: center; background: var(--qb); color: #fff; display: none;
+  }
+  .tab .badge.on { display: inline-block; }
+  .tab .close {
+    display: none; width: 16px; height: 16px; margin-right: -5px; border-radius: 50%;
+    place-items: center; color: var(--dim);
+  }
+  .tab .close svg { width: 11px; height: 11px; }
+  .tab.idle:hover .close { display: grid; }
+  .tab .close:hover { background: var(--glass-hi); color: var(--text); }
+  .ibtn {
+    flex: none; width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
+    background: transparent; color: var(--text); display: grid; place-items: center; transition: background .2s, color .2s;
+  }
+  .ibtn:hover { background: var(--glass-hi); }
+  .ibtn.on { color: var(--q); }
+  .ibtn.news { position: relative; }
+  .ibtn.news::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .ibtn svg { width: 17px; height: 17px; }
+  #stopBtn { display: none; }
+  .speaking-now #stopBtn { display: grid; }
+  .pop .danger { color: var(--fail); }
+  .pop .danger[data-sure] { font-weight: 650; }
+  .only-native { display: none; }
+  .native .only-native { display: grid; }
+
+  /* ---------- durum çipi ---------- */
+  .status {
+    position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 9; /* above the message box, never over a card's title */
+    font-size: 12.5px; color: var(--dim); padding: 4px 12px; border-radius: 999px; cursor: pointer;
+    white-space: nowrap; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis;
+    transition: opacity .3s; background: color-mix(in srgb, var(--bg) 90%, transparent);
+  }
+  .status:empty { opacity: 0; pointer-events: none; }
+
+  .status:not(:empty) ~ .pill { bottom: 112px; }
+
+  /* ---------- açılır paneller ---------- */
+  .pop {
+    position: fixed; top: 92px; left: 50%; z-index: 13; width: min(340px, calc(100% - 32px));
+    border-radius: 18px; padding: 14px 16px;
+    opacity: 0; pointer-events: none; transform: translate(-50%, -6px); transition: .25s ease;
+  }
+  .pop .note { margin-top: 8px; font-size: 12px; }
+  .pop { background: color-mix(in srgb, var(--bg) 94%, transparent); max-height: calc(100vh - 110px); overflow-y: auto; }
+  #stepsPop { top: auto; bottom: 108px; max-height: calc(100vh - 190px); }
+  .pop.open { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+  .pop h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .pop h3 + * { margin-bottom: 4px; }
+  .pop .sec + .sec { margin-top: 14px; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: center; padding: 4px 0; font-size: 14px; }
+  .steps li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+  .steps li.done { color: var(--dim); }
+  .steps li.done::before { background: var(--ok); }
+  .steps li.fail::before { background: var(--fail); }
+  .steps li.doing::before { background: var(--q); animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  select {
+    width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--stroke);
+    background: var(--glass-hi); color: var(--text); font: inherit; font-size: 14px;
+  }
+  .setup { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--bg) 70%, transparent); overflow-y: auto; }
+  .native .setup { background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 70%, transparent) 90px); }
+  .setup[hidden] { display: none; }
+  .setup .sheet { width: min(420px, 100%); padding: 26px 26px 20px; border-radius: 26px; background: color-mix(in srgb, var(--bg) 94%, transparent); text-align: center; animation: rise .5s both; }
+  .setup h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; }
+  .setup p { margin: 0 0 14px; font-size: 14px; color: var(--dim); }
+  .setup ul { margin: 0 0 16px; padding: 0; list-style: none; text-align: left; font-size: 14px; }
+  .setup li { display: flex; gap: 10px; padding: 4px 0; }
+  .setup li::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 8px; border-radius: 50%; background: var(--ok); }
+  .setup .modes { margin: 0 0 16px; text-align: left; }
+  .setup .modes .note { margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
+  .setup .go { width: 100%; padding: 12px; border: 0; border-radius: 14px; background: var(--qb); color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+  .setup .go:disabled { opacity: .55; cursor: default; }
+  .setup .later { margin-top: 8px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 12px; }
+  .setup .err { color: var(--fail); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .setup .big-orb { width: 56px; height: 56px; margin-bottom: 12px; }
+  .setup .who { margin: 0 0 12px; text-align: left; }
+  .setup .who label { display: flex; gap: 11px; padding: 6px 2px; cursor: pointer; }
+  .setup .who input { flex: none; width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--qb); }
+  .setup .who span { font-size: 15px; font-weight: 600; }
+  .setup .who small, .conn small { display: block; font-size: 12.5px; font-weight: 400; color: var(--dim); }
+  .setup .say { color: var(--text); }
+  .conn { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+  #conn .conn { padding: 3px 0; }
+  .conn button { border: 0; background: none; padding: 4px 0; color: var(--q); font: inherit; cursor: pointer; }
+  .conn button[data-id] { flex: none; padding: 7px 14px; border-radius: 999px; background: var(--qb); color: #fff; font-weight: 600; font-size: 13px; }
+  .conn button[data-id].off { background: var(--glass-hi); color: var(--text); font-weight: 500; }
+  .conn button:disabled { opacity: .5; }
+  .conn .on small { color: var(--ok); }
+  .conn button.danger { color: var(--fail); }
+  .keys i { font-style: normal; }
+  .keys { display: grid; gap: 6px; font-size: 13px; color: var(--dim); }
+  kbd {
+    font: 11px/1 ui-monospace, "SF Mono", monospace; padding: 3px 6px; border-radius: 6px;
+    border: 1px solid var(--stroke); background: var(--glass-hi); color: var(--text);
+  }
+  .seg { display: flex; gap: 4px; background: var(--glass); border-radius: 10px; padding: 3px; }
+  .seg button {
+    flex: 1; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 13px;
+    padding: 6px 4px; border-radius: 8px; cursor: pointer;
+  }
+  .seg button.on { background: var(--glass-hi); color: var(--text); }
+
+  /* ---------- akış ---------- */
+  main { position: relative; z-index: 1; }
+  .feed {
+    max-width: 640px; margin: 0 auto; padding: 100px 16px 40vh;
+    display: none; flex-direction: column; gap: 12px;
+  }
+  .native .feed { padding-top: 90px; }
+  .feed.active { display: flex; }
+  .card {
+    border-radius: 20px; padding: 14px 18px; position: relative;
+    animation: rise .5s cubic-bezier(.2,.8,.2,1) both; transition: opacity .4s;
+    scroll-margin: 100px 0 150px; /* kaydırınca üst çubuğun ve alttaki yazı kutusunun altında kalmasın */
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+  .replaying .card { animation: none; }
+  .card.old { opacity: .5; }
+  .card.old:hover { opacity: 1; }
+  .row { display: flex; gap: 12px; align-items: flex-start; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 8px; flex: none; background: var(--ok); }
+  .warn .dot { background: var(--warn); box-shadow: 0 0 12px var(--warn); }
+  .body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .time { font-size: 11px; color: var(--dim); }
+  .lbl { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin-bottom: 2px; }
+  .replay {
+    flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--glass-hi); color: var(--text); display: grid; place-items: center;
+    opacity: .5; transition: opacity .2s, transform .2s;
+  }
+  .replay svg { width: 12px; height: 12px; margin-left: 2px; }
+  .card:hover .replay { opacity: 1; }
+  .replay:hover { transform: scale(1.08); }
+  .card.playing .replay { opacity: 1; background: var(--qb); color: #fff; }
+
+  .prompt { align-self: flex-end; max-width: 85%; background: color-mix(in srgb, var(--q) 16%, transparent); border-color: transparent; box-shadow: none; padding: 10px 16px; }
+  .prompt .body { white-space: pre-wrap; }
+
+  .activity { padding: 10px 18px; box-shadow: none; }
+  .activity .sum { font-size: 13.5px; color: var(--dim); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    font: 12px/1 ui-monospace, "SF Mono", monospace; padding: 5px 9px; border-radius: 8px;
+    background: var(--glass-hi); color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .draw .title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+  .draw .mer { overflow-x: auto; display: flex; padding: 4px 0; }
+  .draw .mer svg { flex: none; margin: 0 auto; } /* otomatik kenar: taşan şemanın solu kaydırılabilir kalır */
+  .draw svg { max-width: 100%; height: auto; }
+  .draw .mer { cursor: zoom-in; }
+  .zoom {
+    position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; cursor: zoom-out;
+    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    animation: rise .25s both;
+  }
+  .zoom > svg { width: min(1400px, 100%) !important; max-width: none !important; height: auto; max-height: 100%; }
+  .zoom img { max-width: none; border-radius: 12px; cursor: zoom-in; }
+  .zoom.actual { display: block; overflow: auto; }
+  .zoom.actual img { cursor: zoom-out; }
+  .zclose { position: fixed; top: 14px; right: 14px; z-index: 1; background: var(--glass-hi); }
+  .draw pre { color: var(--fail); white-space: pre-wrap; font-size: 12px; margin: 0; }
+
+  .ask, .attn { border-color: color-mix(in srgb, var(--q) 45%, transparent); }
+  .attn { border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+  .ask::after, .attn::after {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+    box-shadow: 0 0 40px -8px var(--q); opacity: .5; animation: glow 2.4s ease-in-out infinite;
+  }
+  .attn::after { box-shadow: 0 0 40px -8px var(--warn); }
+  .attn .dot { background: var(--warn); }
+  .ask.answered::after, .attn.resolved::after { display: none; }
+  .attn.resolved { border-color: var(--stroke); }
+  @keyframes glow { 50% { opacity: .15; } }
+  .q { font-weight: 600; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .opts button {
+    border: 1px solid var(--stroke); background: var(--glass-hi); color: var(--text);
+    border-radius: 999px; padding: 8px 16px; font: inherit; font-size: 14px; cursor: pointer;
+    transition: transform .15s, opacity .3s;
+  }
+  .opts button:hover { transform: translateY(-1px); }
+  .opts button:first-child { background: var(--qb); border-color: transparent; color: #fff; }
+  .ask.answered .opts button { opacity: .25; pointer-events: none; }
+  .ask.answered .opts button.chosen { opacity: 1; }
+  .note { margin-top: 10px; font-size: 13px; color: var(--dim); }
+  .note:empty { display: none; }
+
+  .done .dot { background: var(--ok); }
+  .link { border: 0; background: none; color: var(--q); font: inherit; font-size: 13px; padding: 4px 0 0; cursor: pointer; }
+  .md { font-size: 14.5px; }
+  .md h4 { margin: 16px 0 4px; font-size: 14.5px; font-weight: 650; }
+  .md p { margin: 6px 0; }
+  .md > :first-child { margin-top: 2px; }
+  .md ol, .md ul { margin: 6px 0; padding-left: 22px; }
+  .md li { margin: 6px 0; }
+  .md ol li::marker { color: var(--q); font-weight: 600; }
+  .md code { font: 12.5px ui-monospace, "SF Mono", monospace; padding: 1px 5px; border-radius: 5px; background: var(--glass-hi); }
+  .md pre { margin: 8px 0; padding: 10px 12px; border-radius: 10px; overflow-x: auto; background: var(--glass); font: 12.5px/1.5 ui-monospace, "SF Mono", monospace; }
+  .md .twrap { margin: 8px 0; }
+  .qbox {
+    margin-top: 12px; padding: 10px 14px; border-radius: 14px; font-weight: 600;
+    border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent);
+  }
+  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .quick button, .typed button, .sendq, .sendmulti {
+    border: 1px solid var(--stroke); background: var(--glass-hi); color: var(--text); border-radius: 999px;
+    padding: 7px 14px; font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer;
+  }
+  /* Bitti kartı: özet cümle ve soru görünür; tam metin yalnızca düğmeyle açılır */
+  .done > .row .md { display: none; margin-top: 10px; }
+  .done.full > .row .md { display: block; }
+  .done .link::after { content: attr(data-more); }
+  .done.full .link::after { content: attr(data-less); }
+  .card.old .quick { display: none; }
+  .quick button:disabled { opacity: .45; cursor: default; }
+  .prompt .retry { padding: 0; font-size: 11.5px; }
+  .card.old .retry { display: none; } /* eski bir "Evet" yanlışlıkla yeniden gitmesin */
+  /* Ara mesajlar: tek satır, tıklayınca açılır */
+  .interim { padding: 7px 18px; box-shadow: none; color: var(--dim); cursor: pointer; }
+  .interim .md { font-size: 13px; }
+  .interim:not(.open) .md { max-height: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .interim:not(.open) .md > * { margin: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Claude'un serbest sayfası */
+  .pagec .title { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+  .pagec iframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; }
+  .pframe { position: relative; }
+  .zhit { position: absolute; padding: 0; border: 0; background: transparent; cursor: zoom-in; border-radius: 10px; }
+  .zhit:hover, .zhit:focus-visible { outline: 2px solid var(--q); outline-offset: 2px; }
+  .prompt .from { margin-top: 4px; font-size: 11.5px; color: var(--dim); }
+  .prompt.failed { background: color-mix(in srgb, var(--fail) 16%, transparent); }
+
+  /* ---------- kartlardaki yazı kutuları ---------- */
+  .typed { display: flex; gap: 8px; margin-top: 10px; }
+  .typed input {
+    flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--stroke);
+    background: var(--glass); color: var(--text); font: inherit; font-size: 14px; outline: none;
+  }
+  .typed input:focus { border-color: var(--q); }
+  .sendq, .sendmulti { display: block; margin-top: 10px; }
+  .answered .typed, .answered .sendq, .answered .sendmulti, .answered .hint2 { display: none; }
+  .opts button.sel { background: var(--qb); border-color: transparent; color: #fff; }
+  .opts.multi button:first-child:not(.sel) { background: var(--glass-hi); border-color: var(--stroke); color: var(--text); }
+
+  /* ---------- izin, seçenekli soru, plan ---------- */
+  .hint2 { margin-top: 8px; font-size: 12px; color: var(--dim); }
+  .need .lbl { margin-bottom: 4px; }
+  .opts.perm button.allow { background: var(--ok); border-color: transparent; color: #06231f; font-weight: 600; }
+  .opts.perm button.deny { background: var(--glass-hi); border-color: var(--stroke); color: var(--text); }
+  .answered .opts.perm { display: none; }
+  .qq + .qq { margin-top: 16px; }
+  .optlist { display: grid; gap: 6px; margin-top: 10px; }
+  .optb {
+    display: block; width: 100%; text-align: left; padding: 9px 13px; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--stroke); background: var(--glass); color: var(--text); font: inherit; font-size: 14px;
+  }
+  .optb b { font-weight: 600; }
+  .optb span { display: block; font-size: 12.5px; color: var(--dim); margin-top: 1px; }
+  .optb:hover { background: var(--glass-hi); }
+  .optb.sel { border-color: var(--q); background: color-mix(in srgb, var(--q) 20%, transparent); }
+  .answered .optb { pointer-events: none; opacity: .6; }
+
+  /* ---------- plan, ilerleme, kod, fark, görsel, dosyalar ---------- */
+  .stepsc .title, .progressc .title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+  .steps li.todo { color: var(--dim); }
+  .bar { height: 8px; border-radius: 999px; background: var(--glass-hi); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 999px; background: var(--q); transition: width .3s; }
+  .progressc .count { margin-top: 6px; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  pre.code, .diff {
+    margin: 0; padding: 10px 12px; border-radius: 10px; overflow-x: auto; background: var(--glass);
+    font: 12.5px/1.55 ui-monospace, "SF Mono", monospace; white-space: pre; max-height: 60vh; overflow-y: auto;
+  }
+  .srcpath { margin-bottom: 6px; font: 12px ui-monospace, "SF Mono", monospace; color: var(--dim); }
+  .diff .add { color: var(--ok); }
+  .diff .del { color: var(--fail); }
+  .diff .hunk { color: var(--q); }
+  .shot { display: block; max-width: 100%; border-radius: 12px; cursor: zoom-in; }
+  .caption { margin-top: 6px; font-size: 13px; color: var(--dim); }
+  .file { display: block; padding: 8px 12px; border-radius: 10px; background: var(--glass); color: var(--text); text-decoration: none; }
+  .file + .file { margin-top: 6px; }
+  .file:hover { background: var(--glass-hi); }
+  .file code { font: 12.5px ui-monospace, "SF Mono", monospace; color: var(--q); }
+  .file span { display: block; font-size: 12.5px; color: var(--dim); margin-top: 2px; }
+  a.chip { text-decoration: none; }
+  a.chip:hover { color: var(--q); }
+
+  /* ---------- yazı kutusu ---------- */
+  .composer {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 12;
+    display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 16px;
+    border-radius: 22px; width: min(640px, calc(100% - 24px));
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+  }
+  .composer[hidden] { display: none; }
+  .composer textarea {
+    flex: 1; min-width: 0; max-height: 130px; padding: 6px 0; border: 0; outline: none; resize: none;
+    background: transparent; color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.45;
+  }
+  .composer textarea::placeholder { color: var(--dim); }
+
+  /* ---------- show: tablo / grafik / karşılaştırma / noktalar ---------- */
+  .show .title { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+  .twrap { overflow-x: auto; }
+  table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .t th { text-align: left; font-weight: 600; color: var(--dim); font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--stroke); white-space: nowrap; }
+  .t td { padding: 8px 10px; border-bottom: 1px solid var(--stroke); vertical-align: top; }
+  .t tr:last-child td { border-bottom: 0; }
+  .t .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 520px) { .cmp { grid-template-columns: 1fr; } }
+  .cmp .col { background: var(--glass); border-radius: 14px; padding: 10px 14px; }
+  .cmp h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .cmp ul { margin: 0; padding-left: 18px; }
+  .cmp li { margin: 4px 0; font-size: 14px; }
+  .pts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .pt { background: var(--glass); border-radius: 14px; padding: 10px 14px; }
+  .pt .n { font: 600 11px/1 ui-monospace, "SF Mono", monospace; color: var(--q); }
+  .pt b { display: block; font-size: 14px; font-weight: 600; margin-top: 6px; }
+  .pt span { display: block; font-size: 13px; color: var(--dim); margin-top: 2px; }
+
+  .viz {
+    position: relative;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --ring: #f4f5fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --ring: #15161e; }
+  }
+  .viz svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .viz .ax { fill: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .viz .grid { stroke: var(--stroke); stroke-width: 1; }
+  .viz .base { stroke: var(--dim); stroke-opacity: .5; stroke-width: 1; }
+  .viz .hair { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; }
+  .viz .hit { fill: transparent; cursor: default; }
+  .viz .end { fill: var(--text); font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--dim); margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .tip {
+    position: absolute; pointer-events: none; display: none; z-index: 3; min-width: 120px;
+    padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.5;
+    background: color-mix(in srgb, var(--bg) 92%, transparent); border: 1px solid var(--stroke); box-shadow: var(--shadow);
+  }
+  .tip b { display: block; font-weight: 600; margin-bottom: 2px; }
+  .tip .r { display: flex; align-items: center; gap: 6px; }
+  .tip .r i { width: 8px; height: 8px; border-radius: 2px; }
+  .tip .r em { font-style: normal; margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+  .viz .tview { display: none; }
+  .viz.as-table .tview { display: block; }
+  .viz.as-table .chartv { display: none; }
+
+  .hello { text-align: center; color: var(--dim); margin-top: 24vh; animation: rise .8s both; }
+  .big-orb {
+    width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 18px;
+    background: radial-gradient(circle at 35% 35%, #fff, var(--blob1) 55%, var(--blob2));
+    animation: breathe 4s ease-in-out infinite; box-shadow: 0 0 60px -10px var(--blob1);
+  }
+  @keyframes breathe { 50% { transform: scale(1.08); } }
+  .hint { margin-top: 10px; font-size: 13px; }
+
+  /* ---------- alt hap: ses kilidi / kaçırılanlar ---------- */
+  .pill {
+    position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 11;
+    display: flex; align-items: center; gap: 10px; padding: 11px 18px; border-radius: 999px;
+    color: var(--text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap;
+    animation: rise .5s both;
+  }
+  .pill svg { width: 16px; height: 16px; }
+  .pill[hidden] { display: none; }
+
+  /* ---------- yaşayan şema ---------- */
+  .pic .title { font-weight: 600; font-size: 14.5px; margin-bottom: 8px; }
+  .plead { margin: -4px 0 10px; font-size: 13.5px; color: var(--dim); }
+  .pstage { position: relative; margin: 4px 0; }
+  .pedges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .pedges path[data-a] { fill: none; stroke: color-mix(in srgb, var(--text) 32%, transparent); stroke-width: 1.5; transition: stroke .2s, opacity .2s; }
+  .pedges path.back { stroke-dasharray: .02 .015; }
+  .pedges .parrow { stroke-linecap: round; stroke-linejoin: round; }
+  .pedges path.on { stroke: var(--q); stroke-width: 2; }
+  .pn {
+    display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 12px; border-radius: 14px; cursor: pointer; text-align: left;
+    border: 1px solid color-mix(in srgb, var(--c, var(--text)) 24%, transparent); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.3;
+    background: var(--glass-hi); transition: border-color .2s, background .2s, opacity .2s, box-shadow .2s;
+  }
+  .pn:hover { border-color: color-mix(in srgb, var(--c, var(--q)) 60%, transparent); }
+  .pn:focus-visible { outline: 2px solid var(--q); outline-offset: 2px; }
+  .pn b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .pn small { display: block; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+  .pn i { flex: none; display: grid; color: var(--c, var(--dim)); }
+  .pn i svg { width: 18px; height: 18px; }
+  .pn span { min-width: 0; }
+  .k-start, .k-decision { --c: var(--q); } .k-problem { --c: var(--fail); } .k-result { --c: var(--ok); } .k-idea { --c: var(--warn); }
+  .t-ok { --c: var(--ok); } .t-warn { --c: var(--warn); } .t-bad { --c: var(--fail); } .t-new { --c: var(--q); }
+  .pn:is(.k-start, .k-decision, .k-problem, .k-result, .k-idea, .t-ok, .t-warn, .t-bad, .t-new) { background: color-mix(in srgb, var(--c) 10%, transparent); }
+  .pn.pn.on { border-color: var(--q); background: color-mix(in srgb, var(--q) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--q) 18%, transparent); }
+  .pstage.focus .pn:not(.near) { opacity: .5; }
+  .pstage.focus path[data-a]:not(.on), .pstage.focus .pl:not(.on) { opacity: .25; }
+  .s-flow .pn, .s-cycle .pn { position: absolute; }
+  .pl {
+    position: absolute; transform: translate(-50%, -50%); width: max-content; max-width: 130px; padding: 1px 7px; border-radius: 10px; font-size: 11.5px; line-height: 1.3; text-align: center; color: var(--dim); background: color-mix(in srgb, var(--bg) 82%, transparent); pointer-events: none; transition: opacity .2s;
+  }
+  .pl.back { transform: translateY(-50%); }
+  .pl.on { color: var(--text); }
+  /* zaman çizgisi */
+  .s-timeline { display: grid; gap: 10px; padding-left: 26px; }
+  .s-timeline::before { content: ""; position: absolute; left: 8px; top: 18px; bottom: 18px; width: 2px; border-radius: 2px; background: linear-gradient(var(--q), var(--ok)); opacity: .6; }
+  .s-timeline .pn { position: relative; width: 100%; }
+  .s-timeline .pn::before { content: ""; position: absolute; left: -23px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%; background: var(--c, var(--q)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--bg) 70%, transparent); }
+  /* katmanlar ve karşılaştırma */
+  .pstage h5 { margin: 0 0 7px; font-size: 11.5px; font-weight: 600; color: var(--dim); }
+  .s-layers { display: grid; gap: 26px; }
+  .s-layers section { padding: 10px 12px 12px; border-radius: 16px; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); }
+  .s-layers section > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .s-layers .pn { flex: 1 1 130px; max-width: 260px; }
+  .s-versus { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .s-versus section { padding: 12px; border-radius: 16px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+  .s-versus section:last-child { background: color-mix(in srgb, var(--q) 9%, transparent); }
+  .s-versus h5 { font-size: 13.5px; color: var(--text); }
+  .s-versus section > div { display: grid; gap: 8px; }
+  .s-versus .pn { width: 100%; }
+  @media (max-width: 430px) { .s-versus { grid-template-columns: 1fr; } }
+  /* açılan ayrıntı */
+  .ppanel { scroll-margin-bottom: 96px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: var(--glass-hi); animation: rise .25s both; }
+  .phead { display: flex; align-items: center; gap: 2px; }
+  .phead b { flex: 1; min-width: 0; font-weight: 650; }
+  .phead span { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .phead .ibtn { width: 28px; height: 28px; }
+  .phead .ibtn:disabled { opacity: .3; cursor: default; }
+  .ppanel p { margin: 6px 0; font-size: 14px; }
+  .pfrom { margin: 10px 0; padding: 2px 0 2px 12px; border-left: 2px solid color-mix(in srgb, var(--q) 55%, transparent); font-size: 13.5px; }
+  .pfrom em, .pleft em { display: block; font-style: normal; font-size: 12px; color: var(--dim); }
+  .pfrom p { font-size: inherit; margin: 2px 0; }
+  .pask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .pask button { border: 1px solid var(--stroke); background: var(--glass); color: var(--text); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .pask button:hover { border-color: var(--q); }
+  .pask button:disabled { opacity: .45; cursor: default; }
+  .card.old .pask { display: flex; }
+  .pfoot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 10px; font-size: 13px; }
+  .pall { color: var(--dim); }
+  .pleftb { color: var(--warn); }
+  .pleft { margin-top: 8px; padding: 4px 14px 8px; border-radius: 14px; background: color-mix(in srgb, var(--warn) 8%, transparent); font-size: 13.5px; }
+  .pleft > div + div { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--stroke); }
+  /* şema çizilerek gelir */
+  .draw-in .pn { animation: pop .45s cubic-bezier(.2,.9,.3,1.2) both; animation-delay: calc(var(--i) * 110ms); }
+  .draw-in .pedges path[data-a]:not(.back):not(.parrow) { stroke-dasharray: 1; animation: trace .4s ease-out both; animation-delay: calc(var(--i) * 110ms - 60ms); }
+  .draw-in .pedges .parrow { animation: fade .2s ease-out both; animation-delay: calc(var(--i) * 110ms + 260ms); }
+  .draw-in .pl, .draw-in .pedges path.back { animation: fade .4s both; animation-delay: calc(var(--n) * 110ms); }
+  .replaying .draw-in * { animation: none !important; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.94); } }
+  @keyframes trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes fade { from { opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="blobs"><i></i><i></i><i></i></div>
+
+<div class="top glass">
+  <div class="orb off" id="orb"></div>
+  <div class="tabs" id="tabs"></div>
+  <button class="ibtn only-native" id="pinBtn" data-title="pin" data-icon="pin"></button>
+  <button class="ibtn" id="stopBtn" data-title="hush" data-icon="stop"></button>
+  <button class="ibtn" id="muteBtn" data-title="mute" data-icon="volume"></button>
+  <button class="ibtn" id="setBtn" data-title="settings" data-icon="more"></button>
+</div>
+<div class="status glass" id="status"></div>
+
+<div class="pop glass" id="stepsPop">
+  <h3 data-t="steps"></h3>
+  <ul class="steps" id="steps"></ul>
+</div>
+<div class="pop glass" id="setPop">
+  <div class="sec" id="connSec" hidden><h3 data-t="connections"></h3><div id="conn"></div><div class="conn" id="ver"></div></div>
+  <div class="sec">
+    <h3 data-t="howMuchShow"></h3>
+    <div class="seg" id="explainSeg">
+      <button data-v="visual" data-t="visual" data-title="visualTip"></button>
+      <button data-v="balanced" data-t="balanced" data-title="balancedTip"></button>
+      <button data-v="text" data-t="text" data-title="textTip"></button>
+    </div>
+    <div class="note" data-t="showNote"></div>
+  </div>
+  <div class="sec">
+    <h3 data-t="howMuchTalk"></h3>
+    <div class="seg" id="talkSeg">
+      <button data-v="all" data-t="talkAll"></button>
+      <button data-v="important" data-t="talkImportant"></button>
+      <button data-v="quiet" data-t="talkQuiet" data-title="talkQuietTip"></button>
+    </div>
+  </div>
+  <div class="sec"><h3 data-t="voice"></h3><select id="voiceSel"></select></div>
+  <div class="sec">
+    <h3 data-t="language"></h3>
+    <div class="seg" id="langSeg">
+      <button data-v="auto" data-t="langAuto"></button>
+      <button data-v="en">English</button>
+      <button data-v="tr">Türkçe</button>
+    </div>
+  </div>
+  <div class="sec">
+    <h3 data-t="shortcuts"></h3>
+    <div class="keys">
+      <span><kbd>Space</kbd> <i data-t="kReplay"></i></span>
+      <span><kbd>Esc</kbd> <i data-t="kHush"></i></span>
+      <span><kbd>M</kbd> <i data-t="kMute"></i></span>
+      <span><kbd>1</kbd>–<kbd>6</kbd> <i data-t="kPick"></i></span>
+      <span><kbd>/</kbd> <i data-t="kWrite"></i></span>
+      <span><kbd>[</kbd> <kbd>]</kbd> <i data-t="kTabs"></i></span>
+    </div>
+  </div>
+  <div class="sec"><button class="link danger" id="clearBtn" data-t="clear"></button></div>
+</div>
+
+<div class="setup" id="setup" hidden><div class="sheet glass" id="setupSheet"></div></div>
+
+<main id="main">
+  <div class="hello" id="hello">
+    <div class="big-orb"></div>
+    <div id="helloText"></div>
+    <div class="hint" id="helloHint"></div>
+  </div>
+</main>
+
+<button class="pill glass" id="unlock" hidden><span data-icon="volume"></span><span data-t="unlock"></span></button>
+<button class="pill glass" id="catchup" hidden><span data-icon="play"></span><span id="catchupText"></span></button>
+<div class="pill glass" id="authHint" hidden data-t="authHint"></div>
+<div class="composer glass" id="composer" hidden>
+  <textarea id="composerText" rows="1" data-ph="write" data-title="writeTip"></textarea>
+  <button class="ibtn" id="composerSend" data-title="send" data-icon="send"></button>
+</div>
+
+<script type="module">
+import { mountPicture } from "/picture.js";
+const $ = (s) => document.querySelector(s);
+const NATIVE = window.webkit?.messageHandlers?.lazypad;
+if (NATIVE) document.documentElement.classList.add("native");
+
+// ---------------------------------------------------------------- metinler (dili merkez <html lang> ile verir)
+const LANG = document.documentElement.lang === "tr" ? "tr" : "en";
+const LOCALE = LANG === "tr" ? "tr-TR" : "en-US";
+// Türkçe ekler araca göre değişir
+const TO = { claude: "Claude'a", codex: "Codex'e", gemini: "Gemini'ye" };
+const AT = { claude: "Editörde", codex: "Codex'te", gemini: "Antigravity'de" };
+const IN = { claude: "in the editor", codex: "in Codex", gemini: "in Antigravity" };
+const NAME = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
+const low = (s) => s.replace(/^E/, "e"); // yalnızca "Editörde" küçülür, adlar büyük kalır
+const TEXT = {
+  en: {
+    pin: "Always on top", hush: "Stop talking  (Esc)", mute: "Turn sound off  (M)", unmute: "Turn sound on  (M)", settings: "Settings", steps: "Steps",
+    howMuchShow: "How much to show", visual: "Visual", balanced: "Balanced", text: "Text",
+    visualTip: "Everything with structure is drawn here too. Long answers get a visual summary, which uses some extra tokens",
+    balancedTip: "Flows and comparisons are drawn here. Long answers get a visual summary, which uses some extra tokens",
+    textTip: "Drawing is optional, no extra summary", showNote: "The full answer always stays in the chat.",
+    connections: "Connections", howMuchTalk: "How much to say", talkAll: "Everything", talkImportant: "Important", talkQuiet: "When needed", talkQuietTip: "Only when a decision or permission is needed",
+    voice: "Voice", voiceAuto: "Automatic", language: "Language", langAuto: "Automatic", shortcuts: "Shortcuts",
+    kReplay: "hear the last message again", kHush: "stop talking", kMute: "sound on / off", kPick: "pick an answer", kWrite: "write a message", kTabs: "switch tabs",
+    clear: "Clear history", clearSure: "Click again to delete all history",
+    helloOn: "Ready. When you ask something,<br>the answer is drawn and explained here.", helloOff: "Connecting…", helloHint: "Each project gets its own tab.",
+    unlock: "Click to turn on sound", authHint: "Could not connect. Open the board from the Lazypad app, or run: node src/index.js open",
+    write: (a) => `Write to ${NAME[a]}…`, writeTip: "Enter sends, Shift+Enter adds a line, / jumps here", send: "Send",
+    closeTab: "Close tab", missed: (n) => `You missed ${n} · Listen`, noSteps: "No steps yet", stepsDone: (a, b) => `${a}/${b} steps done`, replay: "Hear it again  (Space)",
+    hasDecision: (n) => `${n}: a decision for you`, isWaiting: (n) => `${n}: waiting for you`, isDone: (n) => `${n} is done`,
+    fromBoard: "From the board", queued: (a) => `From the board · in line, ${NAME[a]} gets it at the next chance`, sent: (a) => `From the board · delivered to ${NAME[a]}`, failed: (a) => `From the board · could not reach ${NAME[a]}`, asleep: (a) => `Waits for your next message in ${NAME[a]} and goes with it`, copyIt: "Copy", resend: "Send again",
+    files: (n) => `${n} ${n === 1 ? "file" : "files"} changed`, cmds: (n) => `${n} ${n === 1 ? "command" : "commands"} run`, openEditor: "Open in VS Code", zoomIn: "Click to enlarge",
+    shortcut: (n) => `Shortcut: ${n}`, sendPicked: "Send my choices", orWrite: "Or write your own answer…", writeAnswer: "Write your answer…", yourAnswer: "Your answer",
+    planWaiting: "Waiting for you to approve the plan", permissionFor: (x) => `Needs your permission to use ${x}`, answeredEditor: (x) => `Answered in the editor: ${x}`,
+    stoppedAt: (x) => `Stopped · ${x}`, waiting: "Waiting for you", done: "Done", doneQuestion: "Done · it has a question for you", doneSay: "Done.", more: "Show full answer", less: "Hide", toggle: "Show / hide",
+    close: "Close  (Esc)", nc_elsewhere: (a) => `Answered ${IN[a]}`, nc_timeout: (a) => `Timed out, you can still answer ${IN[a]}`, nc_noboard: (a) => `The board was closed, answer ${IN[a]}`, nc_restart: (a) => `Lazypad restarted, answer ${IN[a]}`, nc_handed: (a) => `Now asked ${IN[a]}`, handBack: "Answer in Codex instead", codexWaits: "Codex waits for the board for one minute, then asks you itself.",
+    either: "You can also answer in the editor. Whichever comes first counts.", wantsPermission: (x) => `Wants permission · ${x}`, allow: "Allow", deny: "Deny", denyWhy: "Why not? (optional)", otherAnswer: "Write another answer…", sendAnswers: "Send answers",
+    askChange: "Ask for a change…", approveEditor: "To approve the plan, use the box in the editor.", copy: "Copy", imageGone: "Images are only kept during the session", chart: "chart", asTable: "Show as table", asChart: "Show as chart",
+    youWrote: (x) => `You wrote: ${x}`, ac_timeout: (a) => `Timed out. ${NAME[a]} did not take this as a yes.`, ac_cancelled: (a) => `${NAME[a]} dropped this question.`, ac_session: "The session ended.", closed: "Closed.",
+    su_title: "Connect Lazypad", su_who: "Which one do you talk to?", su_more: "Connect these too?", su_moreText: "Their answers can be drawn on the same board.",
+    su_1: "Draws the answers, so you read less", su_2: "Lets you answer questions and permissions with a click", su_3: "Your other settings stay as they are; a backup is made first",
+    su_modes: "How much should be drawn?", su_visual: "Diagrams, charts and a visual summary after long answers. The summary uses some extra tokens.", su_balanced: "Draws flows and comparisons, and a visual summary after long answers. The summary uses some extra tokens.", su_text: "Draws only when it helps. No extra summary.",
+    su_claude: "Claude Code, in the terminal or VS Code.", su_codex: "ChatGPT. Asks for one approval inside Codex.", su_gemini: "In Antigravity. Permission questions stay there.", su_oldCopy: "Connected to an older or another copy of Lazypad. This one takes over.", su_on: "Connected", su_broken: "Its settings file cannot be read, so Lazypad leaves it alone. Fix the file, then open Lazypad again.",
+    su_go: "Connect", su_busy: "Connecting…", su_later: "Not now",
+    su_done: "Connected", su_doneText: "Open a new session and send a message. Your project shows up here.", su_doneCodex: "Codex will say “Hooks need review”: choose “Trust all and continue”. Until then you see its drawings but not the conversation.", su_ok: "Got it",
+    su_move: "Move Lazypad to Applications first", su_moveText: "Drag Lazypad into the Applications folder and open it from there. The connection needs a place that stays.",
+    su_none: "Nothing to connect to yet", su_noneText: "Lazypad works together with Claude Code, Codex or Antigravity. Install one of them, then open Lazypad again.", su_get: "Get Claude Code",
+    tour: "Walk me through it", notInPicture: (n) => `${n} ${n === 1 ? "thing is" : "things are"} not in the picture`, allInPicture: "Everything in the answer is here", restInBoxes: "The rest of the answer is inside the boxes",
+    prevBox: "Previous", nextBox: "Next", closeBox: "Close", inAnswer: "In the answer", restOfPart: (n) => `${n} more in this part`, deeper: "Go deeper", simpler: "Simpler", example: "Give an example",
+    connected: "Connected", notConnected: "Not connected", connect: (n) => `Connect ${n}`, disconnect: "Disconnect", reconnect: (n) => `Reconnect ${n}`, unreadable: "Settings file cannot be read", offAll: "Disconnect all", version: (v) => `Version ${v}`, newVersion: (v) => `Get ${v}`,
+  },
+  tr: {
+    pin: "Her zaman üstte", hush: "Sus  (Esc)", mute: "Sesi kapat  (M)", unmute: "Sesi aç  (M)", settings: "Ayarlar", steps: "Adımlar",
+    howMuchShow: "Tahtada ne kadar göstersin", visual: "Görsel", balanced: "Dengeli", text: "Metin",
+    visualTip: "Yapılı her şey burada da çizilir. Uzun cevaplara görsel özet eklenir, bu biraz fazladan token harcar",
+    balancedTip: "Akış ve karşılaştırmalar burada çizilir. Uzun cevaplara görsel özet eklenir, bu biraz fazladan token harcar",
+    textTip: "Çizim isteğe bağlı, ek özet yok", showNote: "Tam cevap her zaman sohbette kalır.",
+    connections: "Bağlantılar", howMuchTalk: "Ne kadar konuşsun", talkAll: "Her şeyi", talkImportant: "Önemlileri", talkQuiet: "Gerekince", talkQuietTip: "Sadece karar ya da izin gerektiğinde",
+    voice: "Ses", voiceAuto: "Otomatik", language: "Dil", langAuto: "Otomatik", shortcuts: "Kısayollar",
+    kReplay: "son mesajı tekrar dinle", kHush: "sus", kMute: "sesi aç / kapat", kPick: "soru seçeneğini seç", kWrite: "mesaj yaz", kTabs: "sekmeler arasında geç",
+    clear: "Geçmişi temizle", clearSure: "Tüm geçmişi silmek için tekrar tıkla",
+    helloOn: "Hazır. Bir şey sorduğunda<br>cevap burada çizilip anlatılacak.", helloOff: "Bağlanıyor…", helloHint: "Her proje kendi sekmesinde görünür.",
+    unlock: "Sesi açmak için tıkla", authHint: "Bağlanamadı. Tahtayı Lazypad uygulamasından aç ya da şunu çalıştır: node src/index.js open",
+    write: (a) => `${TO[a]} yaz…`, writeTip: "Enter gönderir, Shift+Enter alt satır, / buraya gelir", send: "Gönder",
+    closeTab: "Sekmeyi kapat", missed: (n) => `Kaçırdıkların (${n}) · Dinle`, noSteps: "Henüz adım yok", stepsDone: (a, b) => `${a}/${b} adım tamam`, replay: "Tekrar dinle  (Space)",
+    hasDecision: (n) => `${n}: bir kararın var`, isWaiting: (n) => `${n}: seni bekliyor`, isDone: (n) => `${n} bitti`,
+    fromBoard: "Tahtadan", queued: (a) => `Tahtadan · sırada, ilk fırsatta ${TO[a]} iletilecek`, sent: (a) => `Tahtadan · ${TO[a]} iletildi`, failed: (a) => `Tahtadan · ${TO[a]} ulaşılamadı`, asleep: (a) => `Bekliyor · ${TO[a]} yazacağın ilk mesajla gider`, copyIt: "Kopyala", resend: "Tekrar gönder",
+    files: (n) => `${n} dosya değişti`, cmds: (n) => `${n} komut çalıştı`, openEditor: "VS Code'da aç", zoomIn: "Büyütmek için tıkla",
+    shortcut: (n) => `Kısayol: ${n}`, sendPicked: "Seçtiklerimi gönder", orWrite: "Ya da kendi cevabını yaz…", writeAnswer: "Cevabını yaz…", yourAnswer: "Cevabın",
+    planWaiting: "Plan onayını bekliyor", permissionFor: (x) => `${x} için iznini bekliyor`, answeredEditor: (x) => `Editörden cevaplandı: ${x}`,
+    stoppedAt: (x) => `Durduruldu · ${x}`, waiting: "Seni bekliyor", done: "Bitti", doneQuestion: "Bitti · sana bir sorusu var", doneSay: "Bitti.", more: "Tamamını göster", less: "Gizle", toggle: "Aç / kapat",
+    close: "Kapat  (Esc)", nc_elsewhere: (a) => `${AT[a]} cevaplandı`, nc_timeout: (a) => `Süre doldu, ${low(AT[a])} cevaplayabilirsin`, nc_noboard: (a) => `Tahta kapalıydı, ${low(AT[a])} cevapla`, nc_restart: (a) => `Lazypad yeniden başladı, ${low(AT[a])} cevapla`, nc_handed: (a) => `${AT[a]} soruluyor`, handBack: "Codex'te cevapla", codexWaits: "Codex tahtayı bir dakika bekler, sonra soruyu kendisi sorar.",
+    either: "Editördeki kutudan da cevaplayabilirsin, hangisi önce gelirse o geçerli.", wantsPermission: (x) => `İzin istiyor · ${x}`, allow: "İzin ver", deny: "Reddet", denyWhy: "Reddetme nedenin (isteğe bağlı)", otherAnswer: "Başka bir cevap yaz…", sendAnswers: "Cevapları gönder",
+    askChange: "Düzeltme iste…", approveEditor: "Planı onaylamak için editördeki kutuyu kullan.", copy: "Kopyala", imageGone: "Görsel yalnızca oturum sırasında saklanır", chart: "grafik", asTable: "Tablo olarak gör", asChart: "Grafik olarak gör",
+    youWrote: (x) => `Yazdın: ${x}`, ac_timeout: (a) => `Süre doldu, ${NAME[a]} bunu onay saymadı.`, ac_cancelled: (a) => `${NAME[a]} bu sorudan vazgeçti.`, ac_session: "Oturum kapandı.", closed: "Kapandı.",
+    su_title: "Lazypad'i bağla", su_who: "Hangisiyle konuşuyorsun?", su_more: "Bunları da bağlayalım mı?", su_moreText: "Onların cevapları da aynı tahtada çizilebilir.",
+    su_1: "Cevapları çizer, daha az okursun", su_2: "Soruları ve izinleri tek tıkla cevaplarsın", su_3: "Diğer ayarların olduğu gibi kalır, önce yedek alınır",
+    su_modes: "Ne kadar çizilsin?", su_visual: "Şema, grafik ve uzun cevaplardan sonra görsel özet. Özet biraz fazladan token harcar.", su_balanced: "Akışları ve karşılaştırmaları çizer, uzun cevaplardan sonra görsel özet ekler. Özet biraz fazladan token harcar.", su_text: "Yalnızca işe yarayınca çizer. Ek özet yok.",
+    su_claude: "Claude Code, terminalde ya da VS Code'da.", su_codex: "ChatGPT. Codex içinde bir kez onay ister.", su_gemini: "Antigravity içinde. İzin soruları orada kalır.", su_oldCopy: "Lazypad'in eski ya da başka bir kopyasına bağlı. Bağlayınca buna geçer.", su_on: "Bağlı", su_broken: "Ayar dosyası okunamıyor, bu yüzden Lazypad dokunmuyor. Dosyayı düzelt, sonra Lazypad'i yeniden aç.",
+    su_go: "Bağla", su_busy: "Bağlanıyor…", su_later: "Şimdi değil",
+    su_done: "Bağlandı", su_doneText: "Yeni bir oturum aç ve bir mesaj yaz. Projen burada görünecek.", su_doneCodex: "Codex açılınca “Hooks need review” diye soracak, “Trust all and continue” seç. O zamana kadar çizimleri görürsün, konuşmayı görmezsin.", su_ok: "Tamam",
+    su_move: "Önce Lazypad'i Uygulamalar'a taşı", su_moveText: "Lazypad'i Uygulamalar klasörüne sürükle ve oradan aç. Bağlantının kalıcı bir yere ihtiyacı var.",
+    su_none: "Bağlanacak bir araç yok", su_noneText: "Lazypad; Claude Code, Codex ya da Antigravity ile birlikte çalışır. Birini kur, sonra Lazypad'i yeniden aç.", su_get: "Claude Code'u edin",
+    tour: "Adım adım anlat", notInPicture: (n) => `Şemada olmayan ${n} şey var`, allInPicture: "Cevaptaki her şey burada", restInBoxes: "Cevabın geri kalanı kutuların içinde",
+    prevBox: "Önceki", nextBox: "Sonraki", closeBox: "Kapat", inAnswer: "Cevapta", restOfPart: (n) => `Bu bölümde ${n} şey daha var`, deeper: "Daha derine in", simpler: "Daha basit anlat", example: "Örnek ver",
+    connected: "Bağlı", notConnected: "Bağlı değil", connect: (n, id) => `${TO[id]} bağla`, disconnect: "Bağlantıyı kes", reconnect: (n, id) => `${TO[id]} yeniden bağla`, unreadable: "Ayar dosyası okunamıyor", offAll: "Hepsinin bağlantısını kes", version: (v) => `Sürüm ${v}`, newVersion: (v) => `${v} sürümünü indir`,
+  },
+};
+const T = (key, ...args) => { const v = TEXT[LANG][key]; return typeof v === "function" ? v(...args) : v; };
+for (const el of document.querySelectorAll("[data-t]")) el.textContent = T(el.dataset.t);
+for (const el of document.querySelectorAll("[data-title]")) { el.title = T(el.dataset.title); if (!el.dataset.t) el.setAttribute("aria-label", el.title); }
+for (const el of document.querySelectorAll("[data-ph]")) el.placeholder = T(el.dataset.ph, "claude");
+
+/** Metnin dili: okuyacak ses buna göre seçilir. Emin olunamazsa arayüzün dili. */
+function langOf(text) {
+  if (/[ğışİĞŞ]/.test(text)) return "tr";
+  const words = text.toLowerCase().match(/\p{L}+/gu) || [];
+  const count = (list) => words.filter((w) => list.includes(w)).length;
+  const en = count(["the", "is", "are", "and", "to", "of", "in", "for", "with", "it", "you", "your", "this", "that", "now", "should", "was", "not", "done", "from"]);
+  const tr = count(["ve", "bir", "bu", "ile", "için", "de", "da", "mi", "mu", "ne", "çok", "var", "yok", "daha", "olarak", "bitti", "tamam", "gibi", "hepsi"]);
+  return en === tr ? LANG : en > tr ? "en" : "tr";
+}
+
+// ---------------------------------------------------------------- ikonlar
+const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  volume: P('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'),
+  muted:  P('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/>'),
+  stop:   P('<rect x="6" y="6" width="12" height="12" rx="2.5"/>'),
+  more:   P('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+  pin:    P('<path d="M12 17v5"/><path d="M9 10.8V4h6v6.8l2.5 3.2h-11z"/>'),
+  close:  P('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>'),
+  send:   P('<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
+  play:   '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
+};
+for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = ICON[el.dataset.icon];
+
+// ---------------------------------------------------------------- ayarlar (tarayıcıda hatırlanır)
+const store = {
+  get(k, d) { try { return localStorage.getItem("lp." + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("lp." + k, v); } catch {} },
+};
+// Erişim anahtarı adresin # kısmında gelir; saklanır ve adresten silinir
+const fromHash = location.hash.match(/^#t=([0-9a-f]+)$/);
+if (fromHash) store.set("token", fromHash[1]);
+if (location.hash) history.replaceState(null, "", location.pathname);
+
+let talk = store.get("talk", "important");
+for (const b of document.querySelectorAll("#talkSeg button")) {
+  b.classList.toggle("on", b.dataset.v === talk);
+  b.onclick = () => {
+    talk = b.dataset.v; store.set("talk", talk);
+    document.querySelectorAll("#talkSeg button").forEach((x) => x.classList.toggle("on", x === b));
+  };
+}
+
+// Anlatım modu merkezde tutulur, Claude'a her mesajda iletilir
+let explainMode = "visual";
+function setExplain(mode) {
+  explainMode = mode;
+  const note = $("#setupNote");
+  if (note) {
+    note.textContent = T(`su_${mode}`);
+    document.querySelectorAll("#setupSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === mode));
+  }
+  document.querySelectorAll("#explainSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === mode));
+}
+document.querySelectorAll("#explainSeg button").forEach((b) => {
+  b.onclick = () => { if (send({ type: "explain", mode: b.dataset.v })) setExplain(b.dataset.v); };
+});
+
+document.querySelectorAll("#langSeg button").forEach((b) => {
+  b.classList.toggle("on", b.dataset.v === (document.documentElement.dataset.langChoice || "auto"));
+  b.onclick = () => send({ type: "lang", lang: b.dataset.v });
+});
+const clearBtn = $("#clearBtn");
+const calmClear = () => { delete clearBtn.dataset.sure; clearBtn.textContent = T("clear"); };
+clearBtn.onclick = () => {
+  if (clearBtn.dataset.sure) { calmClear(); send({ type: "clear_history" }); return; }
+  clearBtn.dataset.sure = "1"; clearBtn.textContent = T("clearSure");
+  setTimeout(calmClear, 4000);
+};
+
+// ---------------------------------------------------------------- Mermaid (ilk şemada yüklenir)
+let mermaidP = null;
+const dark = () => !matchMedia("(prefers-color-scheme: light)").matches;
+// Şemaların renkleri ilk çizimde sabitlenir: sistem teması değişince baştan çiz
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (mermaidP) location.reload(); });
+function getMermaid() {
+  mermaidP ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/vendor/mermaid.min.js";
+    s.onload = () => resolve(globalThis.mermaid);
+    s.onerror = reject;
+    document.head.appendChild(s);
+  }).then((m) => {
+    m.initialize({
+      startOnLoad: false, securityLevel: "strict", theme: "base", suppressErrorRendering: true,
+      fontFamily: "-apple-system, Inter, system-ui, sans-serif",
+      themeVariables: dark() ? {
+        background: "transparent", primaryColor: "rgba(255,255,255,0.06)", primaryBorderColor: "rgba(122,167,255,0.55)",
+        primaryTextColor: "#e9e9f2", lineColor: "rgba(255,255,255,0.35)", fontSize: "14px", edgeLabelBackground: "transparent",
+        titleColor: "#e9e9f2", clusterBkg: "rgba(255,255,255,0.03)", clusterBorder: "rgba(255,255,255,0.18)",
+      } : {
+        background: "transparent", primaryColor: "rgba(255,255,255,0.7)", primaryBorderColor: "rgba(47,91,231,0.45)",
+        primaryTextColor: "#1a1b2e", lineColor: "rgba(20,20,40,0.35)", fontSize: "14px", edgeLabelBackground: "transparent",
+        titleColor: "#1a1b2e", clusterBkg: "rgba(20,20,40,0.03)", clusterBorder: "rgba(20,20,40,0.15)",
+      },
+      flowchart: { curve: "basis", padding: 14 },
+      themeCSS: ".node rect, .node polygon { rx: 12px; ry: 12px; stroke-width: 1px; } .edgeLabel, .edgeLabel p, .labelBkg { background: transparent !important; }",
+    });
+    return m;
+  });
+  return mermaidP;
+}
+
+// ---------------------------------------------------------------- ses
+const orb = $("#orb"), voiceSel = $("#voiceSel");
+let muted = store.get("muted", "0") === "1", unlocked = !!NATIVE, speakSeq = 0;
+const speakEls = new Map(), speakEnd = new Map(); // id → what to do when the sentence ends by itself
+const pendingUnlock = [];
+
+// Her dilin sesi ayrı hatırlanır; "Otomatik" o dil için macOS'un kendi sesidir
+let voices = [];
+const voiceFor = (lang) => { const id = store.get(`voice.${lang}`, ""); return voices.find((v) => v.id === id) || null; };
+function loadVoices() {
+  if (NATIVE) voices = window.__lpVoices || [];
+  else { try { voices = speechSynthesis.getVoices().map((v) => ({ id: v.name, name: v.name, lang: v.lang })); } catch {} }
+  voiceSel.innerHTML = "";
+  for (const [lang, name] of LANG === "tr" ? [["tr", "Türkçe"], ["en", "English"]] : [["en", "English"], ["tr", "Türkçe"]]) {
+    const group = document.createElement("optgroup");
+    group.label = name;
+    const list = voices.filter((v) => v.lang.startsWith(lang)).sort((x, y) => x.name.localeCompare(y.name));
+    for (const v of [{ id: "", name: T("voiceAuto") }, ...list]) {
+      const o = document.createElement("option");
+      o.value = `${lang}|${v.id}`; o.textContent = v.lang ? `${v.name} · ${v.lang}` : `${name}: ${v.name}`;
+      group.appendChild(o);
+    }
+    voiceSel.appendChild(group);
+  }
+  voiceSel.value = `${LANG}|${voiceFor(LANG)?.id || ""}`;
+}
+loadVoices();
+if (!NATIVE) { try { speechSynthesis.onvoiceschanged = loadVoices; } catch {} }
+voiceSel.onchange = () => {
+  const [lang, ...id] = voiceSel.value.split("|");
+  store.set(`voice.${lang}`, id.join("|"));
+  hush();
+  speak(lang === "tr" ? "Merhaba, ben Lazypad." : "Hi, this is Lazypad.");
+};
+
+function setPlaying(id, on, anySpeaking) {
+  const el = speakEls.get(id);
+  el?.classList.toggle("playing", on);
+  if (!on) { speakEls.delete(id); const next = speakEnd.get(id); speakEnd.delete(id); next?.(); }
+  orb.classList.toggle("speaking", anySpeaking);
+  document.body.classList.toggle("speaking-now", anySpeaking);
+}
+window.__lpSpeech = (on, id, any) => setPlaying(id, on, any);
+
+function speak(text, el, onEnd) {
+  if (muted || !text) return;
+  if (!unlocked) { pendingUnlock.length = 0; pendingUnlock.push([text, el]); $("#unlock").hidden = false; return; }
+  const id = "s" + (++speakSeq);
+  if (el) speakEls.set(id, el);
+  if (onEnd) speakEnd.set(id, onEnd);
+  const lang = langOf(text), chosen = voiceFor(lang), locale = lang === "tr" ? "tr-TR" : "en-US";
+  if (NATIVE) return NATIVE.postMessage({ cmd: "speak", text, voice: chosen?.id || "", lang: locale, id });
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = chosen && speechSynthesis.getVoices().find((x) => x.name === chosen.id);
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = locale;
+    u.rate = 1.02;
+    u.onstart = () => setPlaying(id, true, true);
+    u.onend = u.onerror = () => setPlaying(id, false, speechSynthesis.speaking);
+    speechSynthesis.speak(u);
+  } catch {}
+}
+function hush() {
+  speakEnd.clear();
+  if (NATIVE) NATIVE.postMessage({ cmd: "stop" });
+  else { try { speechSynthesis.cancel(); } catch {} }
+  orb.classList.remove("speaking");
+  document.body.classList.remove("speaking-now");
+  document.querySelectorAll(".playing").forEach((c) => c.classList.remove("playing"));
+}
+function showMute() {
+  const b = $("#muteBtn");
+  b.innerHTML = muted ? ICON.muted : ICON.volume;
+  b.classList.toggle("on", muted);
+  b.title = T(muted ? "unmute" : "mute");
+  b.setAttribute("aria-label", b.title);
+}
+showMute();
+function toggleMute() {
+  muted = !muted;
+  store.set("muted", muted ? "1" : "0");
+  showMute();
+  if (muted) hush();
+}
+function unlock() {
+  if (unlocked) return;
+  unlocked = true;
+  $("#unlock").hidden = true;
+  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {}
+  for (const [t, el] of pendingUnlock.splice(0)) speak(t, el);
+}
+$("#unlock").onclick = unlock;
+document.addEventListener("pointerdown", unlock, { once: true });
+document.addEventListener("keydown", unlock, { once: true });
+$("#stopBtn").onclick = hush;
+$("#muteBtn").onclick = toggleMute;
+
+let pinned = store.get("pinned", "0") === "1";
+$("#pinBtn").classList.toggle("on", pinned);
+$("#pinBtn").onclick = () => {
+  pinned = !pinned; store.set("pinned", pinned ? "1" : "0");
+  $("#pinBtn").classList.toggle("on", pinned);
+  NATIVE?.postMessage({ cmd: "pin", on: pinned });
+};
+
+// ---------------------------------------------------------------- sekmeler
+const tabs = new Map(); // key -> { key, name, state, btn, feed, steps, current, unread[] }
+let active = null;
+let replaying = false;
+let boardBuild = null;
+
+function syncAttention(tab) {
+  if (tab.state !== "waiting") tab.feed.querySelectorAll(".attn:not(.resolved)").forEach((c) => c.classList.add("resolved"));
+}
+
+/** Dock'taki sayı: seni bekleyen proje sayısı. Merkez kopunca da yanlış sayı kalmaz. */
+function showWaiting() {
+  const n = [...tabs.values()].filter((t) => t.state === "waiting").length;
+  document.title = n ? `(${n}) Lazypad` : "Lazypad";
+  NATIVE?.postMessage({ cmd: "badge", n });
+}
+window.__lpOpenTab = (key) => { if (tabs.has(key)) activate(key); };
+
+function ensureTab(t) {
+  let tab = tabs.get(t.key);
+  if (!tab) {
+    $("#hello").hidden = true;
+    const btn = document.createElement("button");
+    btn.className = "tab";
+    btn.innerHTML = `<span class="st"></span><span class="nm"></span><span class="ag" hidden></span><span class="badge"></span><span class="close" title="${T("closeTab")}">${ICON.close}</span>`;
+    btn.onclick = () => activate(t.key);
+    btn.querySelector(".close").onclick = (e) => { e.stopPropagation(); send({ type: "close_tab", key: t.key }); };
+    $("#tabs").appendChild(btn);
+    const feed = document.createElement("div");
+    feed.className = "feed";
+    $("#main").appendChild(feed);
+    tab = { key: t.key, name: t.name || "Claude", state: "idle", btn, feed, agent: "claude", steps: new Map(), current: null, unread: [], cards: new Map(), stepsCard: null, planTitle: null };
+    tabs.set(t.key, tab);
+    if (!active) activate(t.key);
+  }
+  if (t.name) tab.name = t.name;
+  if (NAME[t.agent]) {
+    tab.agent = t.agent;
+    const ag = tab.btn.querySelector(".ag");
+    ag.hidden = t.agent === "claude"; ag.textContent = NAME[t.agent];
+    if (t.key === active) $("#composerText").placeholder = T("write", t.agent);
+  }
+  if (t.state) { tab.state = t.state; syncAttention(tab); }
+  tab.btn.querySelector(".nm").textContent = tab.name;
+  tab.btn.className = "tab " + tab.state + (tab.key === active ? " active" : "");
+  tab.btn.title = tab.key;
+  showWaiting();
+  return tab;
+}
+
+function activate(key) {
+  active = key;
+  for (const t of tabs.values()) {
+    t.feed.classList.toggle("active", t.key === key);
+    t.btn.classList.toggle("active", t.key === key);
+  }
+  const t = tabs.get(key);
+  t.btn.scrollIntoView({ inline: "nearest", block: "nearest" });
+  renderSteps(); renderCatchup();
+  t.feed.querySelectorAll("iframe").forEach(fitPage); // gizli sekmede ölçülemezdi
+  t.feed.lastElementChild?.scrollIntoView({ block: "end" });
+  $("#composer").hidden = false;
+  $("#composerText").placeholder = T("write", t.agent);
+}
+
+function resetBoard() {
+  for (const t of tabs.values()) { t.btn.remove(); t.feed.remove(); }
+  tabs.clear();
+  active = null;
+  $("#hello").hidden = false;
+  $("#composer").hidden = true;
+  renderSteps(); renderCatchup();
+}
+
+function closeTab(key) {
+  const t = tabs.get(key);
+  if (!t) return;
+  const keys = [...tabs.keys()], i = keys.indexOf(key);
+  t.btn.remove(); t.feed.remove();
+  tabs.delete(key);
+  showWaiting();
+  if (active !== key) return;
+  active = null;
+  const next = keys[i + 1] ?? keys[i - 1];
+  if (next) return activate(next);
+  $("#hello").hidden = false;
+  $("#composer").hidden = true;
+  renderSteps(); renderCatchup();
+}
+
+function setUnread(t) {
+  const b = t.btn.querySelector(".badge");
+  b.textContent = t.unread.length;
+  b.classList.toggle("on", t.unread.length > 0);
+}
+
+function renderCatchup() {
+  const t = tabs.get(active);
+  const n = t?.unread.length || 0;
+  $("#catchup").hidden = n === 0;
+  $("#catchupText").textContent = T("missed", n);
+}
+$("#catchup").onclick = () => {
+  const t = tabs.get(active);
+  hush();
+  for (const u of t.unread.splice(0)) speak(u.text, u.el);
+  setUnread(t); renderCatchup();
+};
+
+// ---------------------------------------------------------------- adımlar
+function renderSteps() {
+  const t = tabs.get(active);
+  const ul = $("#steps");
+  ul.innerHTML = "";
+  if (!t || !t.steps.size) { $("#status").textContent = ""; ul.innerHTML = `<li class="done">${T("noSteps")}</li>`; return; }
+  for (const [label, status] of t.steps) {
+    const li = document.createElement("li");
+    li.className = status; li.textContent = label;
+    ul.appendChild(li);
+  }
+  const done = [...t.steps.values()].filter((s) => s === "done").length;
+  // Tur bitince etiket kalkar: yarım kalan adım hâlâ sürüyormuş gibi görünmesin
+  $("#status").textContent = t.finished ? "" : t.current ? `${t.current}…  ${done}/${t.steps.size}` : T("stepsDone", done, t.steps.size);
+}
+
+/** Akıştaki adım listesi: ana ilerleyiş yalnızca açılır panelde kalmasın. */
+function renderStepsCard(tab) {
+  if (!tab.steps.size) return;
+  const done = [...tab.steps.values()].filter((s) => s === "done").length;
+  const html = `<div class="title">${esc(tab.planTitle || T("steps"))} · ${done}/${tab.steps.size}</div>
+    <ul class="steps">${[...tab.steps].map(([label, status]) => `<li class="${esc(status)}">${esc(label)}</li>`).join("")}</ul>`;
+  if (tab.stepsCard) tab.stepsCard.innerHTML = html;
+  else tab.stepsCard = addCard(tab, { id: `steps-${++stepsSeq}` }, "stepsc", html);
+}
+let stepsSeq = 0;
+function finishSteps(tab, finished) {
+  tab.finished = finished;
+  if (tab.key === active) renderSteps();
+}
+
+// ---------------------------------------------------------------- kartlar
+const fmt = (t) => new Date(t).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const replayBtn = `<button class="replay" title="${T("replay")}" aria-label="${T("replay")}">${ICON.play}</button>`;
+
+function addCard(tab, ev, cls, html, sayText) {
+  let d = ev.id && tab.cards.get(ev.id);
+  const isNew = !d;
+  if (isNew) {
+    d = document.createElement("div");
+    tab.feed.appendChild(d);
+    if (ev.id) tab.cards.set(ev.id, d);
+  }
+  d.className = "card glass " + cls;
+  d.innerHTML = html;
+  if (sayText) {
+    d.dataset.say = sayText;
+    d.querySelector(".replay")?.addEventListener("click", () => { hush(); speak(sayText, d); });
+  }
+  if (isNew) {
+    // Yeni mesaj gelince önceki turun kartları soluklaşır; aynı cevabın görselleri parlak kalır
+    if (cls === "prompt") tab.feed.querySelectorAll(".card").forEach((c) => { if (c !== d && !c.matches(".ask:not(.answered)")) c.classList.add("old"); });
+    if (cls === "attn") tab.feed.querySelectorAll(".attn:not(.resolved)").forEach((c) => { if (c !== d) c.classList.add("resolved"); });
+    // Ekrana sığmayan kartın başı görünsün
+    if (tab.key === active && !replaying) requestAnimationFrame(() => d.scrollIntoView({ behavior: "smooth", block: d.offsetHeight > innerHeight - 190 ? "start" : "end" }));
+  }
+  return d;
+}
+
+/** Konuşma politikası: aktif sekme ve "ne kadar konuşsun" ayarına göre */
+function announce(tab, el, text, kind, live) {
+  if (!live) return;
+  const levels = { all: ["say", "warn", "done", "attn", "ask"], important: ["warn", "done", "attn", "ask"], quiet: ["attn", "ask"] };
+  const allowed = (levels[talk] || levels.important).includes(kind);
+  if (tab.key === active) { if (allowed) speak(text, el); return; }
+  tab.unread.push({ text, el });
+  setUnread(tab);
+  if (kind === "attn" || kind === "ask") speak(T(kind === "ask" ? "hasDecision" : "isWaiting", tab.name));
+  else if (kind === "done" && talk !== "quiet") speak(T("isDone", tab.name));
+}
+
+function handle(ev, live = true) {
+  if (ev.type === "explain") return setExplain(ev.mode);
+  if (ev.type === "lang") return location.reload();
+  if (ev.type === "notify") return NATIVE?.postMessage({ cmd: "notify", title: ev.title, text: ev.text, tab: ev.tab });
+  if (ev.type === "backlog") {
+    // Merkez yeni bir tahta sürümüyle döndüyse açık sayfa eski kodla kalmasın
+    if (boardBuild && ev.build !== boardBuild) return location.reload();
+    boardBuild = ev.build;
+    // Yeniden bağlanınca geçmiş baştan gelir: açık sekme korunur
+    const prev = active;
+    resetBoard();
+    if (ev.explain) setExplain(ev.explain);
+    replaying = true;
+    document.body.classList.add("replaying");
+    for (const t of ev.tabs) ensureTab(t);
+    for (const e of ev.events) handle(e, false);
+    replaying = false;
+    for (const t of tabs.values()) syncAttention(t);
+    if (tabs.has(prev)) activate(prev);
+    else if (active) activate(active);
+    requestAnimationFrame(() => document.body.classList.remove("replaying"));
+    return;
+  }
+  if (ev.type === "tab") return void ensureTab(ev.tab);
+  if (ev.type === "tab_closed") return closeTab(ev.key);
+  const tab = ensureTab({ key: ev.tab || "claude" });
+
+  switch (ev.type) {
+    case "prompt": {
+      const failed = ev.delivery === "failed";
+      const tag = ev.fromBoard ? `<div class="from">${esc(T(ev.delivery || "fromBoard", tab.agent))}${failed ? ` <button class="link retry">${T("resend")}</button>` : ""}${ev.delivery === "asleep" ? ` <button class="link copy">${T("copyIt")}</button>` : ""}</div>` : "";
+      const d = addCard(tab, ev, "prompt" + (failed ? " failed" : ""), `<div class="body">${esc(ev.text)}</div>${tag}`);
+      const retry = d.querySelector(".retry");
+      if (retry) retry.onclick = () => { retry.disabled = true; send({ type: "reply", tab: tab.key, text: ev.text }); };
+      const copyIt = d.querySelector(".from .copy");
+      if (copyIt) copyIt.onclick = () => copyText(ev.text);
+      if (ev.upsert) break; // yalnızca iletim durumu güncellendi
+      tab.finished = false;
+      tab.steps.clear(); tab.current = null; tab.stepsCard = null; tab.planTitle = null;
+      if (tab.key === active) renderSteps();
+      break;
+    }
+
+    case "note": {
+      const d = addCard(tab, ev, "interim", `<div class="md">${renderBlocks(ev.blocks || [])}</div>`);
+      d.onclick = () => d.classList.toggle("open");
+      break;
+    }
+
+    case "page": {
+      const d = addCard(tab, ev, "pagec", `<div class="title">${esc(ev.title)}</div><div class="pframe"><iframe sandbox="allow-same-origin" title="${esc(ev.title)}"></iframe></div><div class="time">${fmt(ev.at)}</div>`);
+      const frame = d.querySelector("iframe");
+      frame.onload = () => fitPage(frame);
+      withDiagrams(ev.html, ev.id).then((html) => { frame.srcdoc = pageDoc(html); });
+      break;
+    }
+
+    case "activity": {
+      const parts = [];
+      if (ev.files.length) parts.push(T("files", ev.files.length));
+      if (ev.cmds) parts.push(T("cmds", ev.cmds));
+      const chips = ev.files.slice(-8).map((f) => `<a class="chip" href="${esc(fileUrl(tab.key, f))}" title="${T("openEditor")}: ${esc(f)}">${esc(f.split("/").pop())}</a>`).join("");
+      const more = ev.files.length > 8 ? `<span class="chip">+${ev.files.length - 8}</span>` : "";
+      addCard(tab, ev, "activity", `<div class="sum">${parts.join(" · ")}</div>${chips || more ? `<div class="chips">${chips}${more}</div>` : ""}`);
+      break;
+    }
+
+    case "say": {
+      const warn = ev.level === "warn";
+      const d = addCard(tab, ev, "say" + (warn ? " warn" : ""), `
+        <div class="row"><div class="dot"></div>
+          <div class="body">${esc(ev.text)}<div class="time">${fmt(ev.at)}</div></div>${replayBtn}</div>`, ev.text);
+      announce(tab, d, ev.text, warn ? "warn" : "say", live);
+      break;
+    }
+
+    case "picture": {
+      const known = tab.cards.get(ev.id), was = known?.querySelector(".pbox")?.dataset.open;
+      const d = addCard(tab, ev, "pic" + (known?.classList.contains("old") ? " old" : ""), `<div class="title">${esc(ev.title)}</div><div class="pbox"></div><div class="time">${fmt(ev.at)}</div>`);
+      const box = d.querySelector(".pbox");
+      if (was) box.dataset.open = was;
+      mountPicture(box, ev, {
+        T, esc, inline, renderBlocks, hush, animate: live && !known,
+        link: (file) => fileUrl(tab.key, file),
+        say: (text, onEnd) => { hush(); speak(text, d, onEnd); },
+        ask: (kind, label) => send({ type: "reply", about: true, tab: tab.key, text: ASK_ABOUT[langOf([ev.title, ...ev.nodes.map((n) => n.label)].join(" "))][kind](ev.title, label) }),
+      });
+      break;
+    }
+
+    case "draw": {
+      const d = addCard(tab, ev, "draw", `<div class="title">${esc(ev.title)}</div><div class="mer"></div><div class="time">${fmt(ev.at)}</div>`);
+      const domId = "m" + ev.id.replace(/\W/g, "");
+      getMermaid().then(async (m) => {
+        const out = await m.render(domId, ev.mermaid);
+        // Soldan sağa şema dar tahtaya okunur boyutta sığmıyorsa yukarıdan aşağı çiz
+        const natural = Number(out.svg.match(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/)?.[1]);
+        const room = Math.min(innerWidth - 32, 640) - 36;
+        const sideways = /^\s*(graph|flowchart)\s+(LR|RL)\b/;
+        if (natural * 0.75 <= room || !sideways.test(ev.mermaid)) return out;
+        return m.render(domId + "v", ev.mermaid.replace(sideways, "$1 TD"));
+      })
+        .then(({ svg }) => {
+          const mer = d.querySelector(".mer");
+          mer.innerHTML = svg;
+          // Geniş şema sığacak diye okunmaz hale gelmesin: gerekirse yatay kaydırılır
+          const el = mer.querySelector("svg"), natural = el.viewBox.baseVal?.width;
+          if (natural) el.style.minWidth = `${Math.round(natural * 0.75)}px`;
+          mer.title = T("zoomIn");
+          mer.onclick = () => zoom(mer.querySelector("svg").cloneNode(true));
+        })
+        .catch(() => { d.querySelector(".mer").innerHTML = `<pre>${esc(ev.mermaid)}</pre>`; });
+      break;
+    }
+
+    case "show": {
+      const body = renderShow(ev, tab);
+      const d = addCard(tab, ev, "show", `<div class="title">${esc(ev.title)}</div>${body}<div class="time">${fmt(ev.at)}</div>`);
+      if (ev.kind === "chart") wireChart(d, ev.data);
+      if (ev.kind === "code") d.querySelector(".copy").onclick = () => copyText(ev.data.code);
+      const shot = d.querySelector(".shot");
+      if (shot) shot.onclick = () => zoom(shot.cloneNode());
+      break;
+    }
+
+    case "plan":
+      tab.finished = false;
+      tab.steps = new Map(ev.steps.map((s) => [s, "todo"]));
+      tab.planTitle = ev.title || "Plan";
+      tab.current = null;
+      renderStepsCard(tab);
+      if (tab.key === active) renderSteps();
+      break;
+
+    case "step":
+      tab.steps.set(ev.label, ev.status);
+      if (ev.status === "doing") tab.current = ev.label;
+      else if (tab.current === ev.label) tab.current = null;
+      renderStepsCard(tab);
+      if (tab.key === active) renderSteps();
+      break;
+
+    case "progress": {
+      const pct = Math.max(0, Math.min(100, (ev.current / ev.total) * 100));
+      addCard(tab, ev, "progressc", `<div class="title">${esc(ev.label)}</div><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
+        <div class="count">${esc(fmtNum(ev.current))} / ${esc(fmtNum(ev.total))}${ev.unit ? " " + esc(ev.unit) : ""}</div>`);
+      break;
+    }
+
+    case "ask": {
+      const options = ev.options || [];
+      const d = addCard(tab, ev, "ask", `
+        <div class="row"><div class="body">
+          <div class="q">${esc(ev.question)}</div>
+          ${options.length ? `<div class="opts${ev.multi ? " multi" : ""}">${options.map((o, i) => `<button title="${T("shortcut", i + 1)}">${esc(o)}</button>`).join("")}</div>` : ""}
+          ${ev.multi ? `<button class="sendmulti">${T("sendPicked")}</button>` : ""}
+          <div class="typed"><input placeholder="${T(options.length ? "orWrite" : "writeAnswer")}" aria-label="${T("yourAnswer")}"><button>${T("send")}</button></div>
+          <div class="note"></div>
+        </div>${replayBtn}</div>`, ev.question);
+      // Kart, cevap merkeze ulaşınca ("answered" olayı) kapanır
+      d.querySelectorAll(".opts button").forEach((b, i) => {
+        b.onclick = () => ev.multi ? b.classList.toggle("sel") : send({ type: "answer", id: ev.id, choice: options[i] });
+      });
+      if (ev.multi) d.querySelector(".sendmulti").onclick = () => {
+        const choices = options.filter((_, i) => d.querySelectorAll(".opts button")[i].classList.contains("sel"));
+        if (choices.length) send({ type: "answer", id: ev.id, choices });
+      };
+      wireTyped(d, (text) => send({ type: "answer", id: ev.id, text }));
+      announce(tab, d, ev.question, "ask", live);
+      break;
+    }
+
+    case "answered":
+      markAnswered(tab, ev.askId, ev);
+      break;
+
+    case "need": {
+      const d = addCard(tab, ev, `ask need ${ev.kind}`, needHTML(ev));
+      d.dataset.agent = ev.agent || "claude";
+      wireNeed(d, ev);
+      const say = ev.kind === "question" ? ev.questions?.[0]?.question : ev.kind === "plan" ? T("planWaiting") : T("permissionFor", ev.tool);
+      announce(tab, d, say, "ask", live);
+      break;
+    }
+
+    case "need_closed": {
+      const d = tab.cards.get(ev.needId);
+      if (!d) break;
+      d.classList.add("answered");
+      const note = d.querySelector(".note");
+      const text = ev.by === "board" ? ev.text : ev.text ? T("answeredEditor", ev.text) : T(`nc_${ev.by}`, d.dataset.agent);
+      if (note) note.textContent = text || "";
+      break;
+    }
+
+    case "ask_closed":
+      closeAsk(tab, ev.askId, ev.reason);
+      break;
+
+    case "stopped":
+      addCard(tab, ev, "activity", `<div class="sum">${T("stoppedAt", fmt(ev.at))}</div>`);
+      finishSteps(tab, true);
+      break;
+
+    case "attention": {
+      const d = addCard(tab, ev, "attn", `
+        <div class="row"><div class="dot"></div>
+          <div class="body"><div class="lbl">${T("waiting")}</div>${esc(ev.text)}<div class="time">${fmt(ev.at)}</div></div>${replayBtn}</div>`, ev.text);
+      announce(tab, d, ev.text, "attn", live);
+      break;
+    }
+
+    case "done": {
+      // Az yazı: özet cümle ve soru görünür, tam metin düğmeyle açılır. Sesli olarak özet ve varsa soru okunur.
+      const blocks = ev.blocks || [], q = ev.question, quick = ev.quick || [];
+      const isJustSummary = blocks.length === 1 && blocks[0].t === "p" && blocks[0].text.replace(/\*\*/g, "").trim() === ev.summary.trim();
+      const hasFull = blocks.length > 0 && !isJustSummary;
+      const qbox = q ? `<div class="qbox">${esc(q)}${quick.length ? `<div class="quick">${quick.map((x) => `<button>${esc(x)}</button>`).join("")}</div>` : ""}</div>` : "";
+      const d = addCard(tab, ev, "done", `
+        <div class="row"><div class="dot"></div>
+          <div class="body"><div class="lbl">${T(q ? "doneQuestion" : "done")}</div>
+            ${esc(ev.summary)}${qbox}
+            ${hasFull ? `<div class="md">${renderBlocks(blocks)}</div><button class="link" title="${T("toggle")}" data-more="${T("more")}" data-less="${T("less")}"></button>` : ""}
+            <div class="time">${fmt(ev.at)}</div></div>${replayBtn}</div>`, q && !ev.summary.includes(q) ? `${ev.summary} ${q}` : ev.summary);
+      d.querySelector(".link")?.addEventListener("click", () => d.classList.toggle("full"));
+      d.querySelectorAll(".quick button").forEach((b, i) => {
+        b.onclick = () => { // çift tıklama ikinci kez göndermesin
+          if (!send({ type: "reply", tab: tab.key, text: quick[i] })) return;
+          d.querySelectorAll(".quick button").forEach((x) => { x.disabled = true; });
+        };
+      });
+      // Claude bu turda zaten konuştuysa özeti tekrar okuma, sadece "Bitti" de
+      announce(tab, d, ev.said ? T("doneSay") : ev.summary, "done", live);
+      if (q) announce(tab, d, q, "attn", live);
+      finishSteps(tab, true);
+      break;
+    }
+  }
+}
+
+// Şemadaki kutudan Claude'a giden istek: arayüzün değil şemanın dilinde
+const ASK_ABOUT = {
+  en: {
+    deeper: (t, x) => `Go deeper into “${x}” from the picture “${t}”: draw what happens inside it.`,
+    simpler: (t, x) => `Explain “${x}” from the picture “${t}” more simply, as if I had never heard of it.`,
+    example: (t, x) => `Give one concrete example of “${x}” from the picture “${t}”.`,
+  },
+  tr: {
+    deeper: (t, x) => `“${t}” şemasındaki “${x}” kısmını daha derin anlat: içinde ne olduğunu çiz.`,
+    simpler: (t, x) => `“${t}” şemasındaki “${x}” kısmını hiç bilmiyormuşum gibi daha basit anlat.`,
+    example: (t, x) => `“${t}” şemasındaki “${x}” için somut bir örnek ver.`,
+  },
+};
+
+// ---------------------------------------------------------------- cevap blokları
+// Önce kaçışlanır, sonra işaretler etikete çevrilir: cevaptan sayfaya HTML geçemez
+const inline = (s) => esc(s)
+  .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+  .replace(/`([^`]+)`/g, "<code>$1</code>")
+  .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+
+function renderBlocks(blocks) {
+  return blocks.map((b) => {
+    if (b.t === "h") return `<h4>${inline(b.text)}</h4>`;
+    if (b.t === "p") return `<p>${inline(b.text)}</p>`;
+    if (b.t === "ul") return `<ul>${b.items.map((i) => `<li>${inline(i)}</li>`).join("")}</ul>`;
+    if (b.t === "ol") return `<ol start="${Number(b.start) || 1}">${b.items.map((i) => `<li>${inline(i)}</li>`).join("")}</ol>`;
+    if (b.t === "table") return tableHTML(b.columns, b.rows);
+    if (b.t === "code") return `<pre>${esc(b.text)}</pre>`;
+    return "";
+  }).join("");
+}
+
+// ---------------------------------------------------------------- show
+const isNum =(v) => typeof v === "number" || /^-?[\d.,]+\s*(%|ms|s|mb|kb|gb)?$/i.test(String(v).trim());
+const fmtNum = (v) => typeof v === "number" ? v.toLocaleString(LOCALE, { maximumFractionDigits: 2 }) : v;
+
+function tableHTML(columns, rows) {
+  const numCol = columns.map((_, i) => rows.length > 0 && rows.every((r) => r[i] === undefined || r[i] === "" || isNum(r[i])));
+  return `<div class="twrap"><table class="t"><thead><tr>${columns.map((c, i) => `<th class="${numCol[i] ? "num" : ""}">${esc(c)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${columns.map((_, i) => `<td class="${numCol[i] ? "num" : ""}">${esc(fmtNum(r[i] ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// ---------------------------------------------------------------- Claude'un serbest sayfası
+// Sayfa kum havuzundaki bir çerçevede çizilir: içindeki hiçbir kod çalışmaz, dışarıdan hiçbir şey yüklenmez.
+const PAGE_CSS = `
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; }
+  body { color: var(--text); font: 14.5px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-wrap: anywhere; }
+  body > :first-child { margin-top: 0; }
+  body > :last-child { margin-bottom: 0; }
+  h1, h2, h3, h4 { margin: 14px 0 6px; font-size: 14.5px; font-weight: 650; }
+  h1 { font-size: 17px; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  img { display: block; max-width: 100%; height: auto; border-radius: 10px; }
+  svg { display: block; max-width: 100%; height: auto; margin: 6px auto; }
+  code { font: 12.5px ui-monospace, "SF Mono", monospace; padding: 1px 5px; border-radius: 5px; background: var(--soft); }
+  pre { margin: 8px 0; padding: 10px 12px; border-radius: 10px; overflow-x: auto; background: var(--soft); font: 12.5px/1.5 ui-monospace, "SF Mono", monospace; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13.5px; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--dim); }
+  th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  a { color: var(--q); }
+  .lead { margin: 0 0 10px; font-size: 16px; font-weight: 650; line-height: 1.4; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+  .box { padding: 10px 12px; border-radius: 12px; background: var(--soft); }
+  .box > :first-child { margin-top: 0; }
+  .box > :last-child { margin-bottom: 0; }
+  .stat { padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 12.5px; color: var(--dim); }
+  .stat b { display: block; font-size: 22px; line-height: 1.2; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+  .bars { display: grid; gap: 6px; margin: 8px 0; font-size: 13px; }
+  .bars > div { display: grid; grid-template-columns: minmax(60px, 30%) 1fr auto; align-items: center; gap: 8px; }
+  .bars span { color: var(--dim); }
+  .bars i { display: block; height: 10px; min-width: 2px; border-radius: 5px; background: var(--q); }
+  .bars b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--soft); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--fail); } .dim { color: var(--dim); }
+  .bars i.ok { background: var(--ok); } .bars i.warn { background: var(--warn); } .bars i.bad { background: var(--fail); }
+`;
+
+function pageDoc(html) {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name) => css.getPropertyValue(name).trim();
+  const vars = `:root { --text: ${v("--text")}; --dim: ${v("--dim")}; --line: ${v("--stroke")}; --soft: ${v("--glass-hi")}; --q: ${v("--q")}; --ok: ${v("--ok")}; --warn: ${v("--warn")}; --fail: ${v("--fail")}; }`;
+  // Yeni pencere açmak kum havuzunda yasak: bağlantıya tıklamak kartı başka adrese götürmez
+  const csp = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>${vars}${PAGE_CSS}</style></head><body>${html}</body></html>`;
+}
+
+function fitPage(frame) {
+  try {
+    const doc = frame.contentDocument?.documentElement;
+    if (!doc || !frame.offsetWidth) return; // gizli sekme: açılınca ölçülür
+    frame.style.height = "0";
+    frame.style.height = `${doc.scrollHeight + 2}px`;
+    wirePage(frame); // tıklama alanları yerleşime göre konur
+  } catch {}
+}
+addEventListener("resize", () => document.querySelectorAll(".feed.active iframe").forEach(fitPage));
+
+/**
+ * Sayfadaki fotoğraf ve şemalar tıklayınca büyür. Çerçevede kod çalışmadığı için (WebKit dışarıdan takılan
+ * dinleyiciyi de çalıştırmaz) her birinin üstüne tahtadan saydam bir tıklama alanı konur.
+ */
+function wirePage(frame) {
+  const box = frame.parentElement;
+  box.querySelectorAll(".zhit").forEach((b) => b.remove());
+  frame.contentDocument?.querySelectorAll("img, svg:not(svg svg)").forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const hit = document.createElement("button");
+    hit.className = "zhit";
+    hit.title = T("zoomIn");
+    hit.dataset.kind = el.tagName.toLowerCase();
+    Object.assign(hit.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    hit.onclick = () => zoom(document.importNode(el, true));
+    box.appendChild(hit);
+  });
+}
+
+/** Sayfadaki <pre class="mermaid"> şemalarını çizer; çizilemeyen kaynak olarak kalır. */
+async function withDiagrams(html, id) {
+  const parts = [...html.matchAll(/<pre\s+class=["']mermaid["']\s*>([\s\S]*?)<\/pre>/gi)];
+  if (!parts.length) return html;
+  const decode = (s) => { const t = document.createElement("textarea"); t.innerHTML = s; return t.value; };
+  let out = html;
+  for (const [i, m] of parts.entries()) {
+    try {
+      const { svg } = await (await getMermaid()).render(`p${String(id).replace(/\W/g, "")}${i}`, decode(m[1]));
+      out = out.replace(m[0], () => svg);
+    } catch {}
+  }
+  return out;
+}
+
+/** Dosyayı VS Code'da açan adres; satır varsa o satıra gider. */
+function fileUrl(root, path, line) {
+  const abs = path.startsWith("/") ? path : `${root}/${path}`;
+  return `vscode://file${encodeURI(abs).replace(/[#?]/g, encodeURIComponent)}${line ? `:${line}` : ""}`;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch {}
+  const t = document.createElement("textarea");
+  t.value = text;
+  document.body.appendChild(t);
+  t.select();
+  document.execCommand("copy");
+  t.remove();
+}
+
+/** Tam ekran görünüm. Görsele tıklamak daha da büyütür (kaydırılabilir), dışarı tıklamak ya da Esc kapatır. */
+function zoom(el) {
+  const z = document.createElement("div");
+  z.className = "zoom";
+  z.innerHTML = `<button class="zclose ibtn" title="${T("close")}">${ICON.close}</button>`;
+  z.appendChild(el);
+  // Görsel pencereye sığacak kadar büyür; çevresi boş kalır, oraya tıklamak kapatır
+  const fit = () => {
+    const k = Math.min((innerWidth - 48) / el.naturalWidth, (innerHeight - 48) / el.naturalHeight);
+    el.style.width = `${Math.round(el.naturalWidth * k)}px`;
+    el.style.height = `${Math.round(el.naturalHeight * k)}px`;
+  };
+  if (el.tagName === "IMG") { if (el.complete && el.naturalWidth) fit(); else el.onload = fit; }
+  z.onclick = (e) => {
+    if (e.target !== el || el.tagName !== "IMG") return z.remove();
+    if (z.classList.toggle("actual")) {
+      el.style.width = `${Math.round(Math.max(el.naturalWidth, innerWidth * 1.8))}px`;
+      el.style.height = "auto";
+    } else fit();
+  };
+  document.body.appendChild(z);
+  z.querySelector(".zclose").focus(); // tıklama çerçevedeyse odak orada kalır, Esc tahtaya ulaşmaz
+}
+
+/** Kart içi yazı kutusu: Enter ya da düğme gönderir. */
+function wireTyped(card, onSend) {
+  card.querySelectorAll(".typed").forEach((box) => {
+    const input = box.querySelector("input"), button = box.querySelector("button");
+    const go = () => { const v = input.value.trim(); if (v) onSend(v, input); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } });
+    if (button) button.onclick = go;
+  });
+}
+
+function needHTML(ev) {
+  const elsewhere = `<div class="hint2">${ev.agent === "codex" ? `${T("codexWaits")} <button class="link back">${T("handBack")}</button>` : T("either")}</div>`;
+  if (ev.kind === "permission") {
+    return `<div class="lbl">${T("wantsPermission", esc(ev.tool))}</div><div class="q">${esc(ev.title)}</div>
+      ${ev.detail ? `<pre class="code" style="margin-top:8px">${esc(ev.detail)}</pre>` : ""}
+      <div class="opts perm"><button class="allow">${T("allow")}</button><button class="deny">${T("deny")}</button></div>
+      <div class="typed"><input placeholder="${T("denyWhy")}" aria-label="${T("denyWhy")}"></div>
+      <div class="note"></div>${elsewhere}`;
+  }
+  if (ev.kind === "question") {
+    const qs = ev.questions || [];
+    const auto = qs.length === 1 && !qs[0].multiSelect;
+    return qs.map((q, i) => `<div class="qq" data-i="${i}">
+        ${q.header ? `<div class="lbl">${esc(q.header)}</div>` : ""}<div class="q">${esc(q.question)}</div>
+        <div class="optlist">${(q.options || []).map((o, j) => `<button class="optb" data-j="${j}" title="${T("shortcut", j + 1)}"><b>${esc(o.label)}</b>${o.description ? `<span>${esc(o.description)}</span>` : ""}</button>`).join("")}</div>
+        <div class="typed"><input placeholder="${T("otherAnswer")}" aria-label="${T("otherAnswer")}">${auto ? `<button>${T("send")}</button>` : ""}</div>
+      </div>`).join("") + (auto ? "" : `<button class="sendq">${T("sendAnswers")}</button>`) + `<div class="note"></div>${elsewhere}`;
+  }
+  return `<div class="lbl">${T("planWaiting")}</div><div class="md">${renderBlocks(ev.blocks || [])}</div>
+    <div class="typed"><input placeholder="${T("askChange")}" aria-label="${T("askChange")}"><button>${T("send")}</button></div>
+    <div class="note"></div><div class="hint2">${T("approveEditor")}</div>`;
+}
+
+function wireNeed(d, ev) {
+  d.querySelector(".back")?.addEventListener("click", () => send({ type: "hand_back", id: ev.id }));
+  if (ev.kind === "permission") {
+    const reason = d.querySelector(".typed input");
+    d.querySelector(".allow").onclick = () => send({ type: "decide", id: ev.id, allow: true });
+    d.querySelector(".deny").onclick = () => send({ type: "decide", id: ev.id, allow: false, message: reason.value });
+    reason.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) send({ type: "decide", id: ev.id, allow: false, message: reason.value }); });
+    return;
+  }
+  if (ev.kind === "plan") return wireTyped(d, (text) => send({ type: "decide", id: ev.id, message: text }));
+  const qs = ev.questions || [];
+  const auto = qs.length === 1 && !qs[0].multiSelect;
+  const collect = () => {
+    const answers = {};
+    d.querySelectorAll(".qq").forEach((box, i) => {
+      const typed = box.querySelector(".typed input").value.trim();
+      const picked = [...box.querySelectorAll(".optb.sel")].map((b) => qs[i].options[+b.dataset.j].label);
+      const answer = typed || picked.join(", ");
+      if (answer) answers[qs[i].question] = answer;
+    });
+    return answers;
+  };
+  const submit = () => {
+    const answers = collect();
+    if (Object.keys(answers).length === qs.length) send({ type: "decide", id: ev.id, answers });
+  };
+  d.querySelectorAll(".qq").forEach((box, i) => {
+    box.querySelectorAll(".optb").forEach((b) => {
+      b.onclick = () => {
+        if (!qs[i].multiSelect) box.querySelectorAll(".optb").forEach((x) => { if (x !== b) x.classList.remove("sel"); });
+        b.classList.toggle("sel", qs[i].multiSelect ? undefined : true);
+        if (auto) submit();
+      };
+    });
+  });
+  wireTyped(d, submit);
+  d.querySelector(".sendq")?.addEventListener("click", submit);
+}
+
+function renderShow(ev, tab) {
+  const d = ev.data || {};
+  switch (ev.kind) {
+    case "code": return `${d.path ? `<div class="srcpath">${esc(d.path)}</div>` : ""}<pre class="code">${esc(d.code)}</pre><button class="link copy">${T("copy")}</button>`;
+    case "diff": return `${d.path ? `<div class="srcpath">${esc(d.path)}</div>` : ""}<div class="diff">${String(d.diff ?? "").split("\n").map((l) => {
+      const cls = l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
+      return `<div class="${cls}">${esc(l) || " "}</div>`;
+    }).join("")}</div>`;
+    case "image": return d.src
+      ? `<img class="shot" src="${esc(d.src)}" alt="${esc(d.caption || ev.title)}">${d.caption ? `<div class="caption">${esc(d.caption)}</div>` : ""}`
+      : `<div class="caption">${T("imageGone")}${d.caption ? `: ${esc(d.caption)}` : ""}.</div>`;
+    case "files": return (d.items || []).map((f) => `<a class="file" href="${esc(fileUrl(tab.key, f.path, f.line))}" title="${T("openEditor")}"><code>${esc(f.path)}${f.line ? `:${f.line}` : ""}</code>${f.note ? `<span>${esc(f.note)}</span>` : ""}</a>`).join("");
+    case "table": return tableHTML(d.columns || [], d.rows || []);
+    case "compare": return `<div class="cmp">${[d.left, d.right].map((c) => `<div class="col"><h4>${esc(c?.label)}</h4><ul>${(c?.items || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>`;
+    case "points": return `<div class="pts">${(d.items || []).map((p, i) => `<div class="pt"><div class="n">${String(i + 1).padStart(2, "0")}</div><b>${esc(p.title)}</b>${p.text ? `<span>${esc(p.text)}</span>` : ""}</div>`).join("")}</div>`;
+    case "chart": return chartHTML(d);
+    default: return "";
+  }
+}
+
+// Sade SVG grafik: ince işaretler, tek eksen, sönük ızgara, hover ipucu, tablo görünümü
+function niceScale(lo, hi) {
+  if (lo === hi) return { bottom: 0, top: 1, step: 0.25 };
+  const raw = (hi - lo) / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  return { bottom: step * Math.floor(lo / step), top: step * Math.ceil(hi / step), step };
+}
+/** Eksen etiketi sığdığı kadar uzun kalır, gerekirse iki satıra bölünür. */
+function wrapLabel(s, max) {
+  if (s.length <= max) return [s];
+  const lines = [""];
+  for (const w of s.split(" ")) {
+    const cur = lines[lines.length - 1];
+    if (!cur) lines[lines.length - 1] = w;
+    else if (cur.length + 1 + w.length <= max) lines[lines.length - 1] = `${cur} ${w}`;
+    else lines.push(w);
+  }
+  const cut = (x) => (x.length > max ? x.slice(0, max - 1) + "…" : x);
+  return lines.length === 1 ? [cut(lines[0])] : [cut(lines[0]), cut(lines.slice(1).join(" "))];
+}
+function chartHTML(d) {
+  const W = 600, H = 230, L = 46, R = d.chart === "line" && d.series.length > 1 ? 70 : 12, TOP = 10;
+  const pw = W - L - R, n = d.labels.length, k = d.series.length, band = pw / n, every = Math.ceil(n / 8);
+  const labelLines = d.labels.map((lb) => wrapLabel(lb, Math.max(4, Math.floor((band * every) / 6.2))));
+  const B = labelLines.some((l) => l.length > 1) ? 42 : 28, ph = H - TOP - B;
+  const all = d.series.flatMap((s) => s.values).filter(Number.isFinite);
+  const { bottom, top, step } = niceScale(Math.min(0, ...all), Math.max(0, ...all));
+  const y = (v) => TOP + ph - ((v - bottom) / (top - bottom)) * ph;
+  const cx = (i) => L + band * i + band / 2;
+  const col = (j) => `var(--s${j + 1})`;
+  const u = d.unit ? " " + d.unit : "";
+  let g = "";
+  const ticks = Math.round((top - bottom) / step);
+  for (let i = 0; i <= ticks; i++) {
+    const v = +(bottom + i * step).toFixed(6);
+    g += `<line class="${v === 0 ? "base" : "grid"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
+    g += `<text class="ax" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmtNum(v)}</text>`;
+  }
+  labelLines.forEach((lines, i) => {
+    if (i % every === 0) g += `<text class="ax" text-anchor="middle">${lines.map((l, j) => `<tspan x="${cx(i)}" y="${TOP + ph + 18 + j * 13}">${esc(l)}</tspan>`).join("")}</text>`;
+  });
+  let marks = "";
+  if (d.chart === "bar") {
+    const gap = 2, bw = Math.min(28, (band * 0.72 - gap * (k - 1)) / k);
+    d.series.forEach((s, j) => s.values.forEach((v, i) => {
+      if (!Number.isFinite(v) || v === 0) return;
+      // Çubuk sıfır çizgisinden başlar, negatifse aşağı iner; yuvarlak köşe uç taraftadır
+      const x = cx(i) - (bw * k + gap * (k - 1)) / 2 + j * (bw + gap), yt = y(v), yb = y(0), r = Math.min(4, bw / 2, Math.abs(yb - yt)) * Math.sign(v);
+      marks += `<path fill="${col(j)}" d="M${x},${yb} V${yt + r} Q${x},${yt} ${x + Math.abs(r)},${yt} H${x + bw - Math.abs(r)} Q${x + bw},${yt} ${x + bw},${yt + r} V${yb} Z"/>`;
+    }));
+  } else {
+    // Names at the line ends keep 14px between them, also when the lines end at the same value
+    const endY = [], order = d.series.map((s, j) => [y(s.values[n - 1]), j]).sort((a, b) => a[0] - b[0]);
+    order.forEach(([v, j], i) => { endY[j] = i ? Math.max(v, endY[order[i - 1][1]] + 14) : v; });
+    d.series.forEach((s, j) => {
+      const pts = s.values.map((v, i) => [cx(i), y(v)]);
+      marks += `<polyline fill="none" stroke="${col(j)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((p) => p.join(",")).join(" ")}"/>`;
+      if (n <= 16) pts.forEach(([px, py]) => { marks += `<circle cx="${px}" cy="${py}" r="4" fill="${col(j)}" stroke="var(--ring)" stroke-width="2"/>`; });
+      if (k > 1) { marks += `<text class="end" x="${pts[n - 1][0] + 10}" y="${endY[j] + 4}">${esc(s.name.length > 9 ? s.name.slice(0, 8) + "…" : s.name)}</text>`; }
+    });
+  }
+  let hits = `<line class="hair" x1="0" x2="0" y1="${TOP}" y2="${TOP + ph}"/>`;
+  d.labels.forEach((_, i) => { hits += `<rect class="hit" data-i="${i}" x="${L + band * i}" y="${TOP}" width="${band}" height="${ph}"/>`; });
+  const legend = k > 1 ? `<div class="legend">${d.series.map((s, j) => `<span><i style="background:${col(j)}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+  const rows = d.labels.map((lb, i) => [lb, ...d.series.map((s) => s.values[i])]);
+  return `<div class="viz">
+    <div class="chartv">${legend}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${T("chart")}">${g}${marks}${hits}</svg><div class="tip"></div></div>
+    <div class="tview">${tableHTML(["", ...d.series.map((s) => s.name + u)], rows)}</div>
+    <button class="link tbl">${T("asTable")}</button>
+  </div>`;
+}
+function wireChart(card, d) {
+  const viz = card.querySelector(".viz"), svg = viz.querySelector("svg"), tip = viz.querySelector(".tip"), hair = viz.querySelector(".hair");
+  const u = d.unit ? " " + d.unit : "";
+  viz.querySelector(".tbl").onclick = (e) => {
+    const t = viz.classList.toggle("as-table");
+    e.target.textContent = T(t ? "asChart" : "asTable");
+  };
+  svg.querySelectorAll(".hit").forEach((r) => {
+    r.addEventListener("pointerenter", () => {
+      const i = +r.dataset.i;
+      tip.innerHTML = `<b>${esc(d.labels[i])}</b>` + d.series.map((s, j) =>
+        `<div class="r"><i style="background:var(--s${j + 1})"></i>${esc(s.name)}<em>${esc(fmtNum(s.values[i]))}${esc(u)}</em></div>`).join("");
+      const box = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sx = box.width / vb.width;
+      const x = (+r.getAttribute("x") + +r.getAttribute("width") / 2) * sx;
+      if (d.chart === "line") { hair.setAttribute("x1", x / sx); hair.setAttribute("x2", x / sx); hair.style.opacity = 1; }
+      tip.style.display = "block";
+      const left = Math.min(Math.max(0, x + 12), box.width - tip.offsetWidth);
+      tip.style.left = left + "px"; tip.style.top = (d.series.length > 1 ? 30 : 6) + "px";
+    });
+    r.addEventListener("pointerleave", () => { tip.style.display = "none"; hair.style.opacity = 0; });
+  });
+}
+
+function markAnswered(tab, id, ev) {
+  const d = tab.cards.get(id);
+  if (!d || d.classList.contains("answered")) return;
+  d.classList.add("answered");
+  const picked = ev.choices || [ev.choice];
+  d.querySelectorAll(".opts button").forEach((b) => { if (picked.includes(b.textContent)) b.classList.add("chosen"); });
+  if (ev.typed) d.querySelector(".note").textContent = T("youWrote", ev.choice);
+}
+
+function closeAsk(tab, id, reason) {
+  const d = tab.cards.get(id);
+  if (!d || d.classList.contains("answered")) return;
+  d.classList.add("answered");
+  d.querySelector(".note").textContent = T(`ac_${reason}`, tab.agent) || T("closed");
+}
+
+// ---------------------------------------------------------------- açılır paneller
+function toggle(pop) {
+  for (const p of document.querySelectorAll(".pop")) if (p !== pop) p.classList.remove("open");
+  pop.classList.toggle("open");
+}
+$("#status").onclick = () => toggle($("#stepsPop"));
+$("#setBtn").onclick = () => toggle($("#setPop"));
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".pop, .top, .status")) document.querySelectorAll(".pop").forEach((p) => p.classList.remove("open"));
+});
+
+// ---------------------------------------------------------------- kurulum (yalnızca Mac uygulamasında)
+let setupLater = false;
+window.__lpSetup = (s) => {
+  if (s.state === "checking" || !s.tools) return;
+  const box = $("#setup"), sheet = $("#setupSheet"), found = s.tools.filter((x) => x.found || x.state !== "none");
+  const show = (title, text, body = "") => {
+    sheet.innerHTML = `<div class="big-orb"></div><h2>${esc(T(title))}</h2>${text ? `<p>${esc(T(text))}</p>` : ""}${body}`;
+    box.hidden = false;
+  };
+  const closeWith = (key) => `<button class="${key === "su_ok" ? "go" : "later"}" id="setupClose">${T(key)}</button>`;
+
+  $("#connSec").hidden = false;
+  const linked = found.filter((x) => ["connected", "other"].includes(x.state)), PRODUCT = { codex: "ChatGPT", gemini: "Antigravity" };
+  const label = { connected: ["connected", "disconnect"], other: ["notConnected", "reconnect"], none: ["notConnected", "connect"], broken: ["unreadable"] };
+  $("#conn").innerHTML = found.map((x) => {
+    const [state, act] = label[x.state];
+    return `<div class="conn"><span class="${x.state === "connected" ? "on" : ""}">${NAME[x.id]}<small>${esc([x.id === "claude" ? "" : PRODUCT[x.id], T(state)].filter(Boolean).join(" · "))}</small></span>${act ? `<button class="${act === "disconnect" ? "off" : ""}" data-id="${x.id}" data-act="${act}" ${s.busy ? "disabled" : ""}>${esc(T(act, NAME[x.id], x.id))}</button>` : ""}</div>`;
+  }).join("") + (linked.length > 1 ? `<div class="conn"><span></span><button class="link" data-act="offAll">${T("offAll")}</button></div>` : "");
+  $("#conn").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      const off = ["disconnect", "offAll"].includes(b.dataset.act);
+      if (off) setupLater = true; // bağlantıyı kendisi kesti, hemen yeniden sorma
+      else $("#setPop").classList.remove("open");
+      b.disabled = true;
+      NATIVE?.postMessage({ cmd: off ? "disconnect" : "connect", tools: b.dataset.id ? [b.dataset.id] : linked.map((x) => x.id) });
+    };
+  });
+  $("#ver").innerHTML = `<span class="note">${esc(T("version", s.version || ""))}</span>${s.newVersion ? `<button>${esc(T("newVersion", s.newVersion))}</button>` : ""}`;
+  $("#ver button")?.addEventListener("click", () => NATIVE?.postMessage({ cmd: "update" }));
+  $("#setBtn").classList.toggle("news", !!s.newVersion);
+
+  // Bulunan ama daha önce sorulmamış araç varsa (yeni kurulan ya da yeni desteklenen) bir kez sorulur
+  const offered = store.get("offered", "").split(","), open = found.filter((x) => ["none", "other"].includes(x.state));
+  const news = open.some((x) => x.state === "other" || !offered.includes(x.id)) || !found.some((x) => x.state === "connected");
+  if (s.justConnected) show("su_done", "su_doneText", `${s.justConnected.includes("codex") ? `<p class="say">${esc(T("su_doneCodex"))}</p>` : ""}${closeWith("su_ok")}`);
+  else if (!s.error && !s.busy && (setupLater || !news)) { box.hidden = true; return; }
+  else if (s.temporary) show("su_move", "su_moveText", closeWith("su_later"));
+  else if (!found.length) show("su_none", "su_noneText", `<button class="go" id="setupGet">${T("su_get")}</button>${closeWith("su_later")}`);
+  else {
+    const chosen = s.picked || open.map((x) => x.id);
+    const note = (x) => x.state === "broken" ? "su_broken" : x.state === "connected" ? "su_on" : x.state === "other" ? "su_oldCopy" : TEXT[LANG][`su_${x.id}`] ? `su_${x.id}` : "";
+    const first = !found.some((x) => x.state === "connected"); // biri zaten bağlıysa tanıtım yerine yalnızca yenileri sor
+    show(first ? "su_title" : "su_more", !first ? "su_moreText" : found.length > 1 ? "su_who" : "", `
+      <div class="who">${(first ? found : found.filter((x) => x.state !== "connected")).map((x) => `<label><input type="checkbox" value="${x.id}" ${x.state === "connected" || (open.includes(x) && chosen.includes(x.id)) ? "checked" : ""} ${s.busy || !open.includes(x) ? "disabled" : ""}><span>${NAME[x.id]}${note(x) ? `<small>${esc(T(note(x)))}</small>` : ""}</span></label>`).join("")}</div>
+      ${first ? `<ul><li>${esc(T("su_1"))}</li><li>${esc(T("su_2"))}</li><li>${esc(T("su_3"))}</li></ul>
+      <div class="modes"><p>${esc(T("su_modes"))}</p>
+        <div class="seg" id="setupSeg">${["visual", "balanced", "text"].map((m) => `<button data-v="${m}">${T(m)}</button>`).join("")}</div>
+        <div class="note" id="setupNote"></div></div>` : ""}
+      ${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}
+      <button class="go" id="setupGo">${T(s.busy ? "su_busy" : "su_go")}</button>${closeWith("su_later")}`);
+    sheet.querySelectorAll("#setupSeg button").forEach((b) => { b.onclick = () => { if (send({ type: "explain", mode: b.dataset.v })) setExplain(b.dataset.v); }; });
+    setExplain(explainMode);
+    const picked = () => [...sheet.querySelectorAll(".who input:checked:not(:disabled)")].map((x) => x.value);
+    const ready = () => { $("#setupGo").disabled = !!s.busy || !picked().length; };
+    sheet.querySelector(".who").onchange = ready; ready();
+    $("#setupGo").onclick = () => { remember(); NATIVE?.postMessage({ cmd: "connect", tools: picked() }); };
+  }
+  const remember = () => store.set("offered", [...new Set([...offered, ...found.map((x) => x.id)])].filter(Boolean).join(","));
+  $("#setupGet")?.addEventListener("click", () => NATIVE?.postMessage({ cmd: "getClaude" }));
+  $("#setupClose")?.addEventListener("click", () => { remember(); setupLater = true; box.hidden = true; });
+};
+NATIVE?.postMessage({ cmd: "setup" });
+
+// ---------------------------------------------------------------- kısayollar
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("select, input, textarea") || e.metaKey || e.ctrlKey) return;
+  const t = tabs.get(active);
+  if (e.key === "Escape") { const z = document.querySelector(".zoom"); if (z) return z.remove(); hush(); }
+  else if (e.key === "/") { e.preventDefault(); $("#composerText").focus(); }
+  else if (e.key === "m" || e.key === "M") toggleMute();
+  else if (e.key === " ") {
+    e.preventDefault();
+    const last = t && [...t.feed.querySelectorAll(".card[data-say]")].pop();
+    if (last) { hush(); speak(last.dataset.say, last); }
+  } else if (/^[1-6]$/.test(e.key) && t) {
+    // İzin kartlarında kısayol yok: yanlışlıkla basılan tuş bir komuta izin vermesin
+    const open = [...t.feed.querySelectorAll(".ask:not(.answered):not(.permission):not(.plan)")].pop();
+    open?.querySelectorAll(".opts button, .optb")[Number(e.key) - 1]?.click();
+  } else if ((e.key === "[" || e.key === "]") && tabs.size > 1) {
+    const keys = [...tabs.keys()];
+    const i = keys.indexOf(active) + (e.key === "]" ? 1 : -1);
+    activate(keys[(i + keys.length) % keys.length]);
+  }
+});
+
+// ---------------------------------------------------------------- yazı kutusu
+const composer = $("#composerText");
+function fitComposer() {
+  composer.style.height = "auto";
+  composer.style.height = `${Math.min(composer.scrollHeight, 130)}px`;
+}
+function sendComposer() {
+  const text = composer.value.trim();
+  if (!text || !active || !send({ type: "reply", tab: active, text })) return;
+  composer.value = "";
+  fitComposer();
+}
+composer.addEventListener("input", fitComposer);
+composer.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendComposer(); }
+  else if (e.key === "Escape") composer.blur();
+});
+$("#composerSend").onclick = sendComposer;
+
+// ---------------------------------------------------------------- bağlantı
+let ws = null;
+function send(msg) {
+  if (ws?.readyState !== 1) return false;
+  ws.send(JSON.stringify(msg));
+  return true;
+}
+function showHello(on) {
+  $("#helloText").innerHTML = T(on ? "helloOn" : "helloOff");
+  $("#helloHint").textContent = on ? T("helloHint") : "";
+}
+showHello(false);
+function connect() {
+  let opened = false;
+  ws = new WebSocket(`ws://${location.host}/board?t=${encodeURIComponent(store.get("token", ""))}${NATIVE ? "&native=1" : ""}`);
+  ws.onopen = () => { opened = true; orb.classList.remove("off"); showHello(true); $("#authHint").hidden = true; };
+  ws.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (err) { console.error(err); } };
+  ws.onclose = async () => {
+    orb.classList.add("off");
+    showHello(false);
+    // Hiç bağlanamadık ama merkez ayakta: anahtar yok ya da geçersiz
+    if (!opened) { try { if ((await fetch("/health")).ok) $("#authHint").hidden = false; } catch {} }
+    setTimeout(connect, 1500); // kartlar yeni geçmiş gelene kadar görünür kalır
+  };
+}
+connect();
+</script>
+</body>
+</html>
